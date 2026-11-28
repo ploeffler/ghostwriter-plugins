@@ -38,6 +38,12 @@ jobs:
       - name: Abhängigkeiten installieren
         run: pip install -q -r requirements.txt
 
+      # Das Plugin-Format gehört dem Kern; die Prüfung dort wird aufgerufen (scripts/check_plugins.py).
+      - name: Kern holen (Plugin-Format)
+        run: |
+          git clone -q --depth 1 https://github.com/ploeffler/GhostWriter "$RUNNER_TEMP/ghostwriter-core"
+          echo "GHOSTWRITER_CORE=$RUNNER_TEMP/ghostwriter-core" >> "$GITHUB_ENV"
+
       - name: Testumfang bestimmen
         id: scope
         env:
