@@ -1,0 +1,34 @@
+# Plugin film (ghostwriter-plugins#3). Schema: schemas/plugin.schema.json im Kern.
+name: film
+title: { de: Film, en: Film }
+description:
+  de: Aus einem Buch einen Teaser oder Kurzfilm planen, vorproduzieren, prüfen, schneiden und im Buch-Repository ablegen
+  en: Plan, pre-produce, check, cut and archive a teaser or short film from a book in the book repository
+version: 0.1.0
+ghostwriter: ">=1.6"
+kinds: [instructions, templates, data]
+capabilities:
+  chat: [storyboard, image_needs, prompts, checklists, preflight]
+  scripts: [budget, resume, cutplan, jitter_check, connection_compare]
+commands:
+  - { de: Film, en: Film, short: FI }
+  - { de: Buchteaser, en: Book teaser, short: BT }
+secrets: []
+data_levels: [book]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    format:
+      type: string
+      enum: ["16:9", "9:16", "1:1"]
+      description: Standardformat neuer Filme (Vorgabe 16:9)
+    fps:
+      type: integer
+      minimum: 1
+      maximum: 120
+      description: Bilder pro Sekunde im Schnitt (Vorgabe 24)
+    budget_usd:
+      type: number
+      minimum: 0
+      description: Vorgabe für die Obergrenze neuer Filme in USD; kein Auftrag, jeder bezahlte Aufruf braucht die Bestätigung im Chat

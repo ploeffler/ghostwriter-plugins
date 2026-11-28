@@ -1,0 +1,8 @@
+# Budget für plugins/film/<film-id>/budget.yml. Die Obergrenze ist kein Auftrag:
+# jeder bezahlte Aufruf braucht die ausdrückliche Bestätigung im Chat.
+limit_usd: 1.00             # vom Eigentümer bestätigte Obergrenze für diesen Film
+price_usd: 0.10             # Preis je Aufruf, nur aus der Preisseite des Anbieters oder providers.yml, nie aus dem Gedächtnis
+reserve_calls: 1            # Aufrufe, die für Korrekturen frei bleiben sollen
+account_balance_usd: null   # Kontoguthaben beim Anbieter; null = unbekannt
+as_of: null                 # Datum des Stands
+calls: []                   # { shot, usd, outcome: ok|rejected|failed, at }; abgelehnte Aufrufe mitzählen

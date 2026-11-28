@@ -1,2 +1,4 @@
 pyyaml
 jsonschema
+numpy
+pillow

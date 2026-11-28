@@ -1,0 +1,3 @@
+# Vorprüfung vor dem ersten bezahlten Aufruf. Einen Punkt erst bestätigen, wenn er wirklich erledigt ist
+# (film_tools.py preflight <buch> <film> --confirm <punkt>); ohne alle Punkte sagt `gate` Stopp.
+items: {}
