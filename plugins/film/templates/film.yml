@@ -1,0 +1,42 @@
+# Storyboard für plugins/film/<film-id>/film.yml (Vorlage des Plugins film).
+# Zeiten in Sekunden. Schnittlänge (duration) ist, was im Film zu sehen ist; native_seconds ist die Länge des erzeugten Clips.
+id: <film-id>
+title: Titel des Films
+format: { ratio: "16:9", width: 1920, height: 1080 }
+fps: 24
+source: { chapters: [] }          # Abschnitte, aus denen der Film schöpft (nur Verweise, kein Manuskripttext)
+spoiler_limit: ""                 # was der Film nicht verraten darf
+characters:                       # jede Figur in jeder Szene eindeutig erwachsen
+  - { name: Beispielfigur, adult: true, image: images/figuren/beispielfigur.png }
+music:                            # optional; Nutzbarkeit klären (rights)
+  file: ""
+  bpm: 100
+  offset: 0
+  rights: ungeklärt
+shots:
+  - id: s01
+    title: Ankunft im Nebel
+    duration: 4.5                 # Schnittlänge
+    native_seconds: 5.0           # Länge des erzeugten Clips (nach der Erzeugung eintragen)
+    source_in: 0.0                # Beginn im Clip
+    event_at: 2.0                 # Sekunde im Clip, in der die Hauptaktion geschieht (muss im verwendeten Teil liegen)
+    camera: halbtotale, ruhig, leichte Fahrt nach vorn
+    location: Uferweg im Nebel
+    props: []
+    characters: [Beispielfigur]
+    action: Beispielfigur bleibt am Wegrand stehen und sieht nach vorn   # genau eine Hauptaktion
+    stays: Haltung, Kleidung, Blickachse, Weg und Nebel bleiben unverändert  # unveränderliche Merkmale (Pflicht)
+    moves: nur der Kopf dreht sich langsam nach links                         # was sich bewegt (Pflicht)
+    start_image: images/film/s01-anfang.png
+    end_image: images/film/s01-ende.png   # optional; sonst zählt das tatsächliche Schlussbild des Clips
+    transition: 0                 # Überblendung mit der vorigen Einstellung in Sekunden
+    clip: media/film/s01.mp4      # nach der Erzeugung eintragen; fehlt der Clip, gilt kein Video als fertig
+stand:                            # Stände getrennt führen: offen | laeuft | fertig
+  bilder: offen
+  clips: offen
+  schnitt: offen
+  ton: offen
+  export: offen
+  speicherung: offen
+  uebernahme: offen
+  veroeffentlichung: offen
