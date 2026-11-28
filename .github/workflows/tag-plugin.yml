@@ -1,0 +1,61 @@
+name: Plugin-Tag setzen
+
+# Setzt den Tag <name>-v<version> für ein Plugin auf den Stand des Standard-Branchs
+# (ghostwriter/ghostwriter#811: der Update-Lauf im Buch liest die Plugin-Version über diesen Tag).
+# Die Version kommt aus plugins/<name>/plugin.yml; ein vorhandener Tag wird nie verschoben.
+# Von Hand starten (Actions → „Plugin-Tag setzen“) oder per API (workflow_dispatch).
+
+on:
+  workflow_dispatch:
+    inputs:
+      plugin:
+        description: Name des Plugins (Ordner unter plugins/), z. B. film
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Tag bestimmen und setzen
+        env:
+          PLUGIN: ${{ inputs.plugin }}
+        run: |
+          set -eu
+          case "$PLUGIN" in
+            ''|*[!a-z0-9-]*|-*) echo "::error::Ungültiger Plugin-Name: $PLUGIN"; exit 1 ;;
+          esac
+          file="plugins/$PLUGIN/plugin.yml"
+          [ -f "$file" ] || { echo "::error::$file fehlt"; exit 1; }
+          version=$(python3 - "$file" <<'PY'
+          import re, sys
+          text = open(sys.argv[1], encoding='utf-8').read()
+          m = re.search(r'^version:\s*["\']?([0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?)["\']?\s*(?:#.*)?$', text, re.M)
+          if not m:
+              sys.exit('version nicht gefunden oder kein SemVer')
+          print(m.group(1))
+          PY
+          )
+          tag="$PLUGIN-v$version"
+          sha=$(git rev-parse HEAD)
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+            existing=$(git ls-remote origin "refs/tags/$tag^{}" "refs/tags/$tag" | awk 'END{print $1}')
+            if [ "$existing" = "$sha" ]; then
+              echo "Tag $tag steht schon auf diesem Stand ($sha)."
+              exit 0
+            fi
+            echo "::error::Tag $tag existiert schon auf einem anderen Stand ($existing); Tags werden nicht verschoben. Version in plugin.yml erhöhen."
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$tag" -m "Plugin $PLUGIN $version" "$sha"
+          git push origin "refs/tags/$tag"
+          echo "Tag $tag gesetzt auf $sha" | tee -a "$GITHUB_STEP_SUMMARY"
