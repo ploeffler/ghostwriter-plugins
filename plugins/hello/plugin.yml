@@ -1,0 +1,19 @@
+# Beispiel-Plugin für das Format (ghostwriter-plugins#2). Schema: schemas/plugin.schema.json im Kern.
+name: hello
+title: { de: Hallo, en: Hello }
+description:
+  de: Beispiel-Plugin, das das Plugin-Format zeigt und eine kurze Begrüßung ins Buch schreibt
+  en: Example plugin that shows the plugin format and writes a short greeting into the book
+version: 0.1.0
+ghostwriter: ">=1.6"
+kinds: [instructions, data]
+commands:
+  - { de: Hallo, en: Hello, short: HA }
+data_levels: [book]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    greeting:
+      type: string
+      description: Begrüßung, die das Plugin verwendet (Vorgabe „Servus“)

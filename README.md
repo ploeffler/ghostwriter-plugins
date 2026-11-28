@@ -4,7 +4,7 @@
 
 Optionale Erweiterungen für [GhostWriter](https://github.com/ploeffler/GhostWriter). Jedes Plugin liegt in einem eigenen Ordner `plugins/<name>/` und hat eigene Versionen (Tag je Plugin, z. B. `film-v0.3.0`). Bücher bekommen eingeschaltete Plugins über den täglichen Update-Lauf.
 
-Das Format (`plugin.yml`, Anleitungen je Chat-Programm) wird in [#2](https://github.com/ploeffler/ghostwriter-plugins/issues/2) festgelegt. Geplant: [Film](https://github.com/ploeffler/ghostwriter-plugins/issues/3), [Guide](https://github.com/ploeffler/ghostwriter-plugins/issues/1).
+Das Format (`plugin.yml`, Hüllen je Chat-Programm) steht im Kern: [Plugins](https://github.com/ploeffler/GhostWriter/blob/main/docs/PLUGINS.md), Schema `schemas/plugin.schema.json` ([#2](https://github.com/ploeffler/ghostwriter-plugins/issues/2)). Beispiel: [`plugins/hello/`](plugins/hello/). Geplant: [Film](https://github.com/ploeffler/ghostwriter-plugins/issues/3), [Guide](https://github.com/ploeffler/ghostwriter-plugins/issues/1).
 
 ## Prüfen
 
@@ -20,3 +20,7 @@ git diff --name-only origin/main > /tmp/changed.txt && python scripts/select_tes
 `validate` lässt im Pull Request nur die Tests der geänderten Plugins laufen. Gemeinsame Skripte, Workflows und `requirements.txt` lösen die volle Suite aus, reine Textänderungen gar keine Tests. Auf `main` laufen die Tests nicht noch einmal, wenn der Pull Request denselben Stand schon vollständig und grün geprüft hat.
 
 Commit-Nachrichten und Doku auf Deutsch.
+
+## Format prüfen
+
+`python scripts/check_plugins.py` prüft alle Plugins nach dem Format des Kerns (Kern per `GHOSTWRITER_CORE` oder als Nachbarordner `../GhostWriter`); `python scripts/build_wrappers.py plugins/hello` zeigt die erzeugte Hülle. Das Format selbst steht nur im Kern.

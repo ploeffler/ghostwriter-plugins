@@ -4,7 +4,7 @@ English · [Deutsch](README.md)
 
 Optional extensions for [GhostWriter](https://github.com/ploeffler/GhostWriter). Each plugin lives in its own folder `plugins/<name>/` and has its own versions (one tag per plugin, e.g. `film-v0.3.0`). Books receive enabled plugins through the daily update run.
 
-The format (`plugin.yml`, instructions per chat client) is being defined in [#2](https://github.com/ploeffler/ghostwriter-plugins/issues/2). Planned: [Film](https://github.com/ploeffler/ghostwriter-plugins/issues/3), [Guide](https://github.com/ploeffler/ghostwriter-plugins/issues/1).
+The format (`plugin.yml`, wrappers per chat client) lives in the core: [Plugins](https://github.com/ploeffler/GhostWriter/blob/main/docs/PLUGINS.en.md), schema `schemas/plugin.schema.json` ([#2](https://github.com/ploeffler/ghostwriter-plugins/issues/2)). Example: [`plugins/hello/`](plugins/hello/). Planned: [Film](https://github.com/ploeffler/ghostwriter-plugins/issues/3), [Guide](https://github.com/ploeffler/ghostwriter-plugins/issues/1).
 
 ## Checks
 
@@ -18,3 +18,7 @@ git diff --name-only origin/main > /tmp/changed.txt && python scripts/select_tes
 ```
 
 In a pull request, `validate` runs only the tests of the changed plugins. Shared scripts, workflows and `requirements.txt` trigger the full suite; text-only changes run no tests. On `main`, tests are not repeated when the pull request already checked the same tree fully and successfully.
+
+## Checking the format
+
+`python scripts/check_plugins.py` checks all plugins against the core's format (core via `GHOSTWRITER_CORE` or as a sibling folder `../GhostWriter`); `python scripts/build_wrappers.py plugins/hello` shows the generated wrapper. The format itself lives only in the core.
