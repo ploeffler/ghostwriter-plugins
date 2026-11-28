@@ -6,6 +6,10 @@ Optional extensions for [GhostWriter](https://github.com/ploeffler/GhostWriter).
 
 The format (`plugin.yml`, wrappers per chat client) lives in the core: [Plugins](https://github.com/ploeffler/GhostWriter/blob/main/docs/PLUGINS.en.md), schema `schemas/plugin.schema.json` ([#2](https://github.com/ploeffler/ghostwriter-plugins/issues/2)). Example: [`plugins/hello/`](plugins/hello/). Plugins: [`film`](plugins/film/) (teaser and short film, [#3](https://github.com/ploeffler/ghostwriter-plugins/issues/3)), `hello` (example). Planned: [Guide](https://github.com/ploeffler/ghostwriter-plugins/issues/1).
 
+## Releasing a version (set the tag)
+
+The update run in a book reads a plugin's version from its tag `<name>-v<version>` (e.g. `film-v0.1.0`). After merging a new version, set the tag: Actions → "Plugin-Tag setzen" → enter the plugin name (the version comes from `plugins/<name>/plugin.yml`; an existing tag is never moved).
+
 ## Checks
 
 As in the main repository: locally run only the tests of the plugin you changed; `validate` on GitHub does the rest.

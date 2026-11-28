@@ -6,6 +6,10 @@ Optionale Erweiterungen für [GhostWriter](https://github.com/ploeffler/GhostWri
 
 Das Format (`plugin.yml`, Hüllen je Chat-Programm) steht im Kern: [Plugins](https://github.com/ploeffler/GhostWriter/blob/main/docs/PLUGINS.md), Schema `schemas/plugin.schema.json` ([#2](https://github.com/ploeffler/ghostwriter-plugins/issues/2)). Beispiel: [`plugins/hello/`](plugins/hello/). Plugins: [`film`](plugins/film/) (Teaser und Kurzfilm, [#3](https://github.com/ploeffler/ghostwriter-plugins/issues/3)), `hello` (Beispiel). Geplant: [Guide](https://github.com/ploeffler/ghostwriter-plugins/issues/1).
 
+## Version freigeben (Tag setzen)
+
+Der Update-Lauf im Buch liest die Version eines Plugins über seinen Tag `<name>-v<version>` (z. B. `film-v0.1.0`). Nach dem Merge einer neuen Version den Tag setzen: Actions → „Plugin-Tag setzen“ → Plugin-Name eingeben (die Version kommt aus `plugins/<name>/plugin.yml`; ein vorhandener Tag wird nie verschoben).
+
 ## Prüfen
 
 Wie im Hauptrepo: lokal nur die Tests des geänderten Plugins, die übrigen Prüfungen macht `validate` auf GitHub.
