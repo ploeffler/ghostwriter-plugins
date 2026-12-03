@@ -1,0 +1,64 @@
+## Wofür
+
+Zwei Dinge für Romanfiguren: **Figurenbild** (FB) gestaltet Bilder für eine Figur, **Figurengespräch** lässt dich im Chat mit einer Figur sprechen. Das Plugin ersetzt die Kernfunktion „Figuren“ (`replaces: [figuren]`); fehlt es, arbeitet der Kern mit seinem Skript `scripts/figurenbild.py` wie bisher. Die Daten im Buch bleiben an ihrem Platz: Bildstil `images/stil.yml`, Bilder je Figur unter `characters/<char-id>/bilder.yml` und `characters/<char-id>/bilder/`. Das Format der Daten ändert sich nicht.
+
+Das Skript liegt im Buch unter `.ghostwriter/plugins/figuren/scripts/figurenbild.py` und braucht nur Python und `pyyaml`. Ohne Skriptumgebung (nur Chat) die Schritte von Hand führen und die Ergebnisse in die Dateien schreiben, wie unten beschrieben.
+
+## Regeln, die immer gelten
+
+- **Figurenprofil und Manuskript bleiben unberührt.** Das Plugin legt Bilder und Bildstil an, ändert aber weder `characters/<id>.md` noch einen Abschnitt. Neues aus einem Gespräch kommt nur auf ausdrückliche Auswahl ins Profil, mit dem Kernskript `characters.py … update`.
+- **Alle Figuren in jeder Darstellung eindeutig erwachsen**, wenn es um sexuelle oder sexualisierte Szenen geht; solche Darstellungen von Figuren gibt es nicht. Keine Bilder von Minderjährigen, die reale Personen zeigen. Keine Fotos echter Personen an externe Dienste ohne Einverständnis (`material.external_allowed`).
+- **Kein bezahlter Aufruf ohne ausdrückliche Bestätigung im Chat.** Bilder entstehen mit dem Bilddienst des Chats; ist keiner da, den vollständigen Auftrag zum Kopieren ausgeben. Über die Medien-Warteschlange des Kerns (fal.ai, GhostWriter#701) nur mit Bestätigung von Modell, Zahl der Aufrufe und Preis. Das Plugin baut keinen eigenen Anbieterzugang.
+- **Ein Bild ist keine Referenzfreigabe.** Der Status `referenz` geht nur mit einem freigegebenen Referenzbild (`reference-images/`, Freigabe im Chat nach #417). Entwurf ist keine Freigabe; Speicherung und Freigabe sind getrennte Schritte.
+- **Der Bildstil ist nicht die Erzählstimme** (`style` in `ghostwriter.yml`).
+- **Unbestimmte Details sind Vorschläge**, keine Manuskriptfakten: Frisur, Kleidungsfarbe, Ort stammen, wenn sie nicht im Profil stehen, aus der Bildgestaltung oder vom Autor und sind so gekennzeichnet.
+- **Kein ganzes Buch im Chat.** Aus dem Buch nur die Abschnitte lesen, in denen die Figur vorkommt.
+
+## Ablauf bei „Figurenbild“ (FB)
+
+1. **Grundlage lesen:** aktuelles Figurenprofil (`python scripts/characters.py . profile <Figur>` im Kern), Bildstil, vorhandene Bilder:
+
+   ```
+   python figurenbild.py <buch> stil
+   python figurenbild.py <buch> liste [<figur>]
+   ```
+
+   Fehlende Angaben bleiben offen.
+2. **Bildstil festlegen** (erst nach ausdrücklicher Bestätigung speichern): Medium (`foto`, `comic`, `illustration`, `aquarell`, `frei`) und Realismus, Farbigkeit, Licht, Ausschnitt, Hintergrund, wiederkehrende Merkmale, Ausschlüsse als Auswahl anbieten.
+
+   ```
+   python figurenbild.py <buch> stil set '{"medium": "foto", "licht": "weiches Licht"}'
+   ```
+
+   Eine Serie führt ihren Stil unter `series/<ser-id>/stil.yml`; der Band erbt ihn (`--serie <datei>` liest ihn) und überschreibt Felder in `images/stil.yml`. Ohne Skript: `images/stil.yml` nach `schemas/image-style.schema.json` schreiben.
+3. **Prompt je Figur:**
+
+   ```
+   python figurenbild.py <buch> prompt <figur> [--art portraet|szene] [--kleidung T] [--ausdruck T] [--ort T] [--ausschnitt T] [--szene T]
+   ```
+
+   Der Prompt kommt aus Profil, Wünschen des Autors und Stil; „Herkunft“ nennt je Angabe `profil`, `autor` oder `bildgestaltung`. Was „noch offen“ ist, ist ein Bildvorschlag. Gemeinsamer Stil heißt nicht gleiche Kleidung: Farben, Materialien und Silhouetten je Figur unterscheiden.
+4. **Erzeugen** mit dem Bilddienst des Chats, nach Bestätigung. Nichts stillschweigend an einen externen Anbieter schicken, keine Kosten voraussetzen.
+5. **Änderungen** („nur Kleidung“): ein vorhandenes Bild als echte Eingabereferenz nehmen, im Prompt nur die Änderung nennen und alles andere ausdrücklich erhalten (Gesicht, Alter, Ausdruck, Frisur, Körperbau, Pose, Hände, Requisiten, Hintergrund, Ausschnitt, Licht). Das Ergebnis ansehen; es ist eine neue Variante, das Original bleibt.
+6. **Ablegen** (nach Bestätigung), mit dem tatsächlich gesendeten Prompt, Werkzeug und Modell (sonst `unbekannt`, nichts erfinden):
+
+   ```
+   python figurenbild.py <buch> variante <figur> <bilddatei> --prompt-datei <datei> [--art aenderung --eingabe bild-001] [--werkzeug W] [--modell M] [--kleidung T]
+   python figurenbild.py <buch> waehlen <figur> <bild-id> --status idee|gewaehlt|referenz [--referenz ref-img-…]
+   python figurenbild.py <buch> pruefen
+   ```
+
+   Das Bild liegt unverändert unter `characters/<id>/bilder/`, Prompt und Prüfsumme in `bilder.yml` (`schemas/figure-images.schema.json`). Originale werden nie überschrieben. `pruefen` meldet fehlende oder veränderte Dateien und gleiche Kleidung mehrerer Figuren. Ein Commit für zusammengehörige Änderungen; das Skript nennt die Commit-Nachricht.
+7. **Figuren einer Serie** kennt das Plugin-Skript nicht (es liest nur `characters` im Buch). Dafür gilt das Kernskript `scripts/figurenbild.py` des Buchs.
+
+Grafische Hilfe (Stilkarten, Variantenvergleich) zeigt der Kern (`render_view.py … figure-image`), wo der Client Widgets anzeigt; sonst gleichwertig als Text.
+
+## Ablauf bei „Figurengespräch“
+
+`Figurengespräch <Name>` (Englisch `Talk to <Name>`) startet ein Gespräch, in dem du in der Rolle der Figur antwortest. Das ist Gespräch, keine Manuskriptarbeit: keine Buchdateien ändern, keine Freigaben, keine Anbieter-API.
+
+1. **Grundlage lesen** mit dem Kern: `python scripts/characters.py . profile <Name|char-…>` (Profil, Beziehungen, Beschreibung, Abschnitte, in denen die Figur vorkommt). Mit einer Stelle (`Figurengespräch <Name> bis <Stelle>`, Abschnitt `N.M`, Kapitel `N`, `sec-…` oder Teil) stattdessen `python scripts/characters.py . interview <Name|char-…> --bis <Stelle>`: Profil, Auftritte und Ereignisse aus `story/timeline.yml` nur bis dorthin, je Eintrag mit Quelle. **Belegt** heißt, das Ereignis nennt die Figur, **angenähert**, es steht in einem Abschnitt, in dem sie vorkommt. Die Figur weiß nur, was dort steht; alles andere ist erfunden und wird so gekennzeichnet.
+2. **In der Rolle antworten:** Sprechweise, Eigenschaften und Beziehungen aus dem Profil. Gegen die Grenzen oben und die Grundregeln des Kerns verstößt keine Antwort.
+3. **Rolle verlassen** bei `Gespräch beenden`, bei jedem anderen Befehl, bei Fragen zum Programm und wenn eine Antwort gegen die Grenzen verstieße. Kurz außerhalb der Rolle sagen, warum. Eine andere Figur: neues `Figurengespräch <Name>`.
+4. **Erkenntnisse:** Nach dem Ende zeigen, was neu war (eine Eigenschaft, ein Stück Vorgeschichte), als Vorschläge. Nichts ist vorangehakt; jede Erkenntnis wird einzeln gewählt, und erst nach einer eigenen Bestätigung kommt sie mit dem Kernskript (`characters.py . update`) ins Figurenprofil, ein Commit, nichts ins Manuskript. Das Übernehmen bleibt eine Kern-Aktion.
+5. **Steuerkarte** (Figur und Stelle wählen, beenden, wechseln, Erkenntnisse anhaken) ist noch nicht Teil des Plugins (GhostWriter#431, ghostwriter-ui); bis dahin läuft das Gespräch als Anleitung im Chat, wie oben.
