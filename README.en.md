@@ -4,7 +4,7 @@ English · [Deutsch](README.md)
 
 Optional extensions for [GhostWriter](https://github.com/ploeffler/GhostWriter). Each plugin lives in its own folder `plugins/<name>/` and has its own versions (one tag per plugin, e.g. `film-v0.3.0`). Books receive enabled plugins through the daily update run.
 
-The format (`plugin.yml`, wrappers per chat client) lives in the core: [Plugins](https://github.com/ploeffler/GhostWriter/blob/main/docs/PLUGINS.en.md), schema `schemas/plugin.schema.json` ([#2](https://github.com/ploeffler/ghostwriter-plugins/issues/2)). Example: [`plugins/hello/`](plugins/hello/). Plugins: [`film`](plugins/film/) (teaser and short film, [#3](https://github.com/ploeffler/ghostwriter-plugins/issues/3)), [`figuren`](plugins/figuren/) (character images and talking to characters, [#6](https://github.com/ploeffler/ghostwriter-plugins/issues/6)), `hello` (example). Planned: [Guide](https://github.com/ploeffler/ghostwriter-plugins/issues/1).
+The format (`plugin.yml`, wrappers per chat client) lives in the core: [Plugins](https://github.com/ploeffler/GhostWriter/blob/main/docs/PLUGINS.en.md), schema `schemas/plugin.schema.json` ([#2](https://github.com/ploeffler/ghostwriter-plugins/issues/2)). Example: [`plugins/hello/`](plugins/hello/). Plugins: [`film`](plugins/film/) (teaser and short film, [#3](https://github.com/ploeffler/ghostwriter-plugins/issues/3)), [`figuren`](plugins/figuren/) (character images and talking to characters, [#6](https://github.com/ploeffler/ghostwriter-plugins/issues/6)), [`erinnerung`](plugins/erinnerung/) (anecdotes, [#5](https://github.com/ploeffler/ghostwriter-plugins/issues/5)), `hello` (example). Planned: [Guide](https://github.com/ploeffler/ghostwriter-plugins/issues/1).
 
 ## Releasing a version (set the tag)
 
