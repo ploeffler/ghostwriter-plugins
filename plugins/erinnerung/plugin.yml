@@ -1,19 +1,20 @@
-# Plugin erinnerung (ghostwriter-plugins#5), Teil Anekdoten. Schema: schemas/plugin.schema.json im Kern.
+# Plugin erinnerung (ghostwriter-plugins#5), Teile Anekdoten und Material. Schema: schemas/plugin.schema.json im Kern.
 name: erinnerung
 title: { de: Erinnerung, en: Memory }
 description:
-  de: Eigene Erlebnisse und Anekdoten für Biografien, Familien- und Ortsgeschichte festhalten, passend vorschlagen und anonymisiert oder abgewandelt in einen Abschnitt einbauen
-  en: Capture your own experiences and anecdotes for biographies, family and local history, suggest fitting ones and work them into a section anonymised or altered
-version: 0.1.0
+  de: Eigene Erlebnisse und Anekdoten für Biografien, Familien- und Ortsgeschichte festhalten, passend vorschlagen und anonymisiert oder abgewandelt in einen Abschnitt einbauen; Material (Fotos, Dokumente, Rückgaben) ablegen, aufbereiten, beschreiben und markieren
+  en: Capture your own experiences and anecdotes for biographies, family and local history, suggest fitting ones and work them into a section anonymised or altered; file, prepare, describe and mark material (photos, documents, returned proofs)
+version: 0.2.0
 ghostwriter: ">=1.8"
 kinds: [instructions, data]
-replaces: [anekdoten]
+replaces: [anekdoten, material]
 capabilities:
-  chat: [capture, suggest, consent, anonymise]
-  scripts: [add, list, show, suggest, plan, use, check]
+  chat: [capture, suggest, consent, anonymise, material]
+  scripts: [add, list, show, suggest, plan, use, check, prepare, mark]
 commands:
   - { de: Anekdote erfassen, en: Capture anecdote, short: AN }
   - { de: Anekdoten, en: Anecdotes, short: AN }
+  - { de: Material einbringen, en: Add material, short: ME }
 secrets: []
-data_roots: [anekdoten/]
+data_roots: [anekdoten/, quellen/]
 data_levels: [book, series]
