@@ -1,0 +1,22 @@
+# Moderner Satz: serifenlose Schrift, Buch im Kopf, schmaler Rahmen.
+format: 1
+values:
+  font: heros
+  font_size: 11
+  heading_font: sans
+  line_spacing: 1.3
+  margins: modern
+  paragraph: spacing
+  chapter_start: any
+  page_numbers: footer_outer
+  running_heads: sections
+  header:
+    text: "{book}"
+    mode: chapter
+  colors:
+    text: "#202124"
+    heading: "#0b57d0"
+    accent: "#0b57d0"
+  frame:
+    color: "#0b57d0"
+    width: 0.2pt
