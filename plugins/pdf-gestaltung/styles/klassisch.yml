@@ -1,0 +1,20 @@
+# Klassischer Satz: Serifenschrift, ruhige Kopfzeile, Fußzeile mit Linie.
+format: 1
+values:
+  font: termes
+  font_size: 11
+  heading_font: serif
+  line_spacing: 1.2
+  margins: classic
+  paragraph: indent
+  chapter_start: right
+  page_numbers: footer_center
+  running_heads: chapter
+  footer:
+    rule: true
+    rule_width: 0.4pt
+    page_format: "– {page} –"
+  colors:
+    text: "#1a1a1a"
+    heading: "#3b3b3b"
+    accent: "#7a5c2e"

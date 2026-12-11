@@ -1,0 +1,14 @@
+# Plugin pdf-gestaltung (Q147): wiederverwendbare, deklarative PDF-Stile.
+# Keine ausführbaren Vorlagen: nur Werte nach schemas/pdf-style.schema.json im Kern.
+name: pdf-gestaltung
+title: { de: PDF-Gestaltung, en: PDF design }
+description:
+  de: Wiederverwendbare PDF-Gestaltungsstile mit Farben, Schriften, Kopf- und Fußzeilen, Hintergründen und Rahmen; wählbar als Vorgabe für die Bibliothek, eine Serie oder ein Buch
+  en: Reusable PDF design styles with colours, fonts, headers and footers, backgrounds and frames; selectable as a preset for the library, a series or a book
+version: 0.1.0
+ghostwriter: ">=1.8"
+kinds: [data]
+data_levels: [book, series, library]
+pdf_styles:
+  klassisch: styles/klassisch.yml
+  modern: styles/modern.yml
