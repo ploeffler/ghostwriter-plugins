@@ -1,0 +1,34 @@
+# Profilfelder für einen Revierführer (Q227). Die Werte stehen im Buch unter
+# plugins/guide/einheiten.yml; der Steckbrief füllt daraus seine Tabelle.
+profile: revier
+fields:
+  ansteuerung:
+    label: { de: Ansteuerung, en: Approach }
+    type: text
+    required: true
+    description: Weg zum Liegeplatz, Peilungen und Landmarken
+  liegeplaetze:
+    label: { de: Liegeplätze, en: Berths }
+    type: list
+    required: true
+    description: Name, Art und Zahl der Liegeplätze
+  wassertiefen:
+    label: { de: Wassertiefen, en: Water depths }
+    type: text
+    required: true
+    description: Tiefen in Metern, Bezug und Unsicherheiten
+  versorgung:
+    label: { de: Versorgung, en: Supplies }
+    type: text
+    required: true
+    description: Wasser, Strom, Treibstoff, Einkauf und Reparatur
+  funkkanal:
+    label: { de: Funkkanal, en: Radio channel }
+    type: text
+    required: false
+    description: UKW-Kanal und Ansprechpartner, falls bekannt
+  formalitaeten:
+    label: { de: Formalitäten, en: Formalities }
+    type: text
+    required: true
+    description: Anmeldung, Gebühren, Öffnungszeiten und örtliche Regeln

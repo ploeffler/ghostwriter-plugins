@@ -1,0 +1,49 @@
+# Plugin guide (Q227, #1167), Stufe 1: Gerüst, Steckbrief und Prüfungen für Führer-Bücher.
+# Schema: schemas/plugin.schema.json im Kern.
+name: guide
+title: { de: Guide, en: Guide }
+description:
+  de: Führer-Bücher als Einheiten planen, mit Steckbrief, Ortsangaben, Seekarten-Koordinaten und Prüfungen für Pläne und Karten
+  en: Plan guide books as units, with fact sheets, place references, nautical coordinates and checks for plans and maps
+version: 0.1.0
+ghostwriter: ">=1.9"
+requires_core: [subsections, place_coordinates]
+kinds: [instructions, templates, data, checks]
+capabilities:
+  chat: [scaffold, checklist]
+  scripts: [check]
+commands:
+  - { de: Guide, en: Guide, short: GD }
+data_levels: [book]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    profile:
+      type: string
+      enum: [revier, wandern, rad, stadt]
+      description: Profil des Führers (Vorgabe revier)
+    season:
+      type: string
+      enum: [ganzjährig, frühjahr, sommer, herbst, winter]
+      description: Saison, für die der Führer gedacht ist (Vorgabe ganzjährig)
+templates:
+  einheit:
+    for: section
+    title: { de: Einheit, en: Unit }
+    description:
+      de: "Gerüst für eine Einheit mit Überblick, Anfahrt, Vor Ort und Versorgung"
+      en: "Scaffold for a unit with overview, access, on site and supplies"
+    file: einheit.md
+  steckbrief:
+    for: section
+    title: { de: Steckbrief, en: Fact sheet }
+    description:
+      de: "Steckbrief aus den Profilfeldern"
+      en: "Fact sheet from the profile fields"
+    file: steckbrief.md
+checks:
+  einheit:
+    title: { de: Einheiten und Pläne prüfen, en: Check units and plans }
+    script: checks/einheit.py
+    scopes: [project, edition]

@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Prüfung für Guide-Einheiten und Pläne (Q227, #1167).
+
+Liest JSON auf stdin: {"check": "einheit", "scope": "project|edition", "book": "<pfad>"}.
+Gibt JSON {"errors": [...], "hints": [...]} auf stdout. Nur Texte, keine Dateiänderung.
+"""
+import json
+import re
+import sys
+from pathlib import Path
+
+import yaml
+
+NOTICE = "nicht zur Navigation"
+COORD = re.compile(r"^\s*\d{1,3}\s*°\s*\d{1,2}(?:[,.]\d+)?\s*′\s*[NS]\s+\d{1,3}\s*°\s*\d{1,2}(?:[,.]\d+)?\s*′\s*[EW]\s*$")
+
+
+def read_yaml(path):
+    if not path.is_file():
+        return {}
+    try:
+        return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return {}
+
+
+def text(value):
+    return str(value or "").strip()
+
+
+def main():
+    try:
+        payload = json.load(sys.stdin)
+    except (ValueError, TypeError):
+        payload = {}
+    book = Path(payload.get("book") or ".")
+    errors, hints = [], []
+
+    config = read_yaml(book / "ghostwriter.yml")
+    places = {p.get("id"): p for p in (read_yaml(book / "story" / "places.yml").get("places") or [])
+              if isinstance(p, dict) and p.get("id")}
+
+    units_data = read_yaml(book / "plugins" / "guide" / "einheiten.yml")
+    units = units_data.get("einheiten") if isinstance(units_data, dict) else None
+    if units is None:
+        hints.append("Keine plugins/guide/einheiten.yml gefunden; Einheiten werden nicht geprüft.")
+    elif not isinstance(units, list) or not units:
+        errors.append("plugins/guide/einheiten.yml enthält keine Einheiten.")
+    else:
+        for number, unit in enumerate(units, 1):
+            if not isinstance(unit, dict):
+                errors.append(f"Einheit {number}: Eintrag ist kein Objekt.")
+                continue
+            label = text(unit.get("titel")) or f"Einheit {number}"
+            place_id = text(unit.get("ort"))
+            if not place_id:
+                errors.append(f"{label}: Ort fehlt.")
+            elif place_id not in places:
+                errors.append(f"{label}: Ort „{place_id}“ fehlt in story/places.yml.")
+            else:
+                position = places[place_id].get("position")
+                if not isinstance(position, dict) or position.get("source") != "confirmed":
+                    errors.append(f"{label}: Position von „{place_id}“ ist nicht bestätigt (position.source: confirmed).")
+            coord = text(unit.get("koordinate"))
+            if not coord:
+                errors.append(f"{label}: Koordinate fehlt.")
+            elif not COORD.fullmatch(coord):
+                errors.append(f"{label}: Koordinate „{coord}“ ist nicht in Seekarten-Schreibweise (z. B. 45°38,6′ N 013°45,5′ E).")
+            if unit.get("koordinate_bestaetigt") is not True:
+                errors.append(f"{label}: Koordinate ist nicht als bestätigt markiert (koordinate_bestaetigt: true).")
+
+    plans_data = read_yaml(book / "plugins" / "guide" / "plaene.yml")
+    plans = plans_data.get("plaene") if isinstance(plans_data, dict) else None
+    if plans is not None:
+        if not isinstance(plans, list):
+            errors.append("plugins/guide/plaene.yml: „plaene“ muss eine Liste sein.")
+        else:
+            for number, plan in enumerate(plans, 1):
+                if not isinstance(plan, dict):
+                    errors.append(f"Plan {number}: Eintrag ist kein Objekt.")
+                    continue
+                label = text(plan.get("titel")) or text(plan.get("id")) or f"Plan {number}"
+                if plan.get("ai_generated") is True:
+                    errors.append(f"{label}: KI-erzeugte Pläne sind nicht erlaubt (ai_generated: true).")
+                if not text(plan.get("quelle")):
+                    errors.append(f"{label}: Quelle fehlt.")
+                if not (text(plan.get("lizenz")) or text(plan.get("license"))):
+                    errors.append(f"{label}: Lizenz fehlt.")
+                notice = text(plan.get("hinweis"))
+                path = text(plan.get("pfad"))
+                if path:
+                    try:
+                        notice += "\n" + (book / path).read_text(encoding="utf-8")
+                    except OSError:
+                        errors.append(f"{label}: Plandatei „{path}“ fehlt.")
+                if NOTICE.lower() not in notice.lower():
+                    errors.append(f"{label}: Hinweis „{NOTICE}“ fehlt am Plan.")
+
+    imprint = ""
+    for rel in ("plugins/guide/impressum.md", "frontmatter/impressum.md", "matter/impressum.md"):
+        path = book / rel
+        if path.is_file():
+            try:
+                imprint += "\n" + path.read_text(encoding="utf-8")
+            except OSError:
+                pass
+    imprint += "\n" + text((config.get("publication") or {}).get("rights"))
+    if NOTICE.lower() not in imprint.lower():
+        errors.append(f"Impressum: Pflicht-Hinweis „{NOTICE}“ fehlt (publication.rights oder plugins/guide/impressum.md).")
+
+    json.dump({"errors": errors, "hints": hints}, sys.stdout, ensure_ascii=False)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
