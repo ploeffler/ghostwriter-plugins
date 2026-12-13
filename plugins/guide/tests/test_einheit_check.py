@@ -1,0 +1,80 @@
+"""Q227: Prüfung für Guide-Einheiten und Pläne."""
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import yaml
+
+PLUGIN = Path(__file__).resolve().parents[1]
+SCRIPT = PLUGIN / "checks" / "einheit.py"
+
+
+class GuideCheckTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.book = Path(self.tmp.name)
+        (self.book / "story").mkdir()
+        (self.book / "plugins" / "guide").mkdir(parents=True)
+        (self.book / "ghostwriter.yml").write_text(yaml.safe_dump({
+            "publication": {"rights": "Alle Rechte vorbehalten. Nicht zur Navigation."}
+        }), encoding="utf-8")
+        (self.book / "story" / "places.yml").write_text(yaml.safe_dump({"places": [
+            {"id": "pl-triest", "name": "Triest", "position": {"lat": 45.64, "lon": 13.76, "source": "confirmed"}},
+            {"id": "pl-rovinj", "name": "Rovinj", "position": {"lat": 45.08, "lon": 13.64, "source": "confirmed"}},
+        ]}), encoding="utf-8")
+        (self.book / "plugins" / "guide" / "einheiten.yml").write_text(yaml.safe_dump({"einheiten": [
+            {"titel": "Triest", "ort": "pl-triest", "koordinate": "45°38,6′ N 013°45,5′ E", "koordinate_bestaetigt": True},
+            {"titel": "Rovinj", "ort": "pl-rovinj", "koordinate": "45°04,8′ N 013°38,4′ E", "koordinate_bestaetigt": True},
+        ]}), encoding="utf-8")
+        (self.book / "plugins" / "guide" / "plaene.yml").write_text(yaml.safe_dump({"plaene": [
+            {"id": "karte-triest", "titel": "Karte Triest", "pfad": "plaene/triest.md",
+             "quelle": "OpenStreetMap", "lizenz": "CC BY-SA 4.0", "ai_generated": False,
+             "hinweis": "Nicht zur Navigation."}
+        ]}), encoding="utf-8")
+        (self.book / "plaene").mkdir()
+        (self.book / "plaene" / "triest.md").write_text("Karte. Nicht zur Navigation.", encoding="utf-8")
+
+    def run_check(self):
+        run = subprocess.run([sys.executable, str(SCRIPT)], input=json.dumps({"check": "einheit", "scope": "project", "book": str(self.book)}),
+                             capture_output=True, text=True, cwd=PLUGIN)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return json.loads(run.stdout)
+
+    def test_valid_fixture(self):
+        self.assertEqual(self.run_check()["errors"], [])
+
+    def test_missing_coordinate(self):
+        data = yaml.safe_load((self.book / "plugins/guide/einheiten.yml").read_text())
+        del data["einheiten"][0]["koordinate"]
+        (self.book / "plugins/guide/einheiten.yml").write_text(yaml.safe_dump(data))
+        self.assertTrue(any("Koordinate fehlt" in e for e in self.run_check()["errors"]))
+
+    def test_unconfirmed_coordinate(self):
+        data = yaml.safe_load((self.book / "plugins/guide/einheiten.yml").read_text())
+        data["einheiten"][0]["koordinate_bestaetigt"] = False
+        (self.book / "plugins/guide/einheiten.yml").write_text(yaml.safe_dump(data))
+        self.assertTrue(any("nicht als bestätigt" in e for e in self.run_check()["errors"]))
+
+    def test_ai_plan(self):
+        data = yaml.safe_load((self.book / "plugins/guide/plaene.yml").read_text())
+        data["plaene"][0]["ai_generated"] = True
+        (self.book / "plugins/guide/plaene.yml").write_text(yaml.safe_dump(data))
+        self.assertTrue(any("KI-erzeugte" in e for e in self.run_check()["errors"]))
+
+    def test_plan_without_license(self):
+        data = yaml.safe_load((self.book / "plugins/guide/plaene.yml").read_text())
+        del data["plaene"][0]["lizenz"]
+        (self.book / "plugins/guide/plaene.yml").write_text(yaml.safe_dump(data))
+        self.assertTrue(any("Lizenz fehlt" in e for e in self.run_check()["errors"]))
+
+    def test_missing_notice_in_imprint(self):
+        (self.book / "ghostwriter.yml").write_text(yaml.safe_dump({"publication": {"rights": "Alle Rechte vorbehalten."}}))
+        self.assertTrue(any("Impressum" in e for e in self.run_check()["errors"]))
+
+
+if __name__ == "__main__":
+    unittest.main()
