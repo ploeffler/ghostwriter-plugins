@@ -48,6 +48,46 @@ plaene:
 
 Jeder Plan und jede Karte braucht Quelle und Lizenz. `ai_generated: true` ist ein Fehler. Auf jedem Plan und im Impressum steht der Hinweis „nicht zur Navigation“; im Impressum genügt `publication.rights` oder eine Datei `plugins/guide/impressum.md`.
 
+## Übersichtskarte je Kapitel
+
+Die Karte entsteht aus den bestätigten Positionen der Orte, die im Kapitel vorkommen (dieselbe Auswahl wie beim GPX-Export). Grundlage sind OpenStreetMap-Kacheln; jede Karte trägt „© OpenStreetMap contributors · ODbL 1.0“ und „Nicht zur Navigation.“. Keine KI-Karten.
+
+1. Netz im Buch freigeben: `plugins.guide.network: true` (siehe „Netzfreigabe“).
+2. Probe: `python3 .ghostwriter/plugins/guide/scripts/karte.py <buch> --probe`
+3. Karte erzeugen: `python3 .ghostwriter/plugins/guide/scripts/karte.py <buch>`; die Bilder liegen unter `plugins/guide/karten/`, der Nachweis in `plugins/guide/karten.yml` (Quelle, Lizenz, `ai_generated: false`, Hinweis, Orte). Mit `--kapitel <id>` nur ein Kapitel, mit `--breite`/`--hoehe` die Größe.
+4. Karte als Medium setzen, nach Freigabe:
+
+   ```
+   python3 scripts/images.py add <abschnitt> plugins/guide/karten/karte-<kapitel>.png \
+     --caption "Übersichtskarte …" --source own \
+     --credit "© OpenStreetMap contributors, ODbL 1.0" --places pl-…
+   ```
+
+   Das Bild ist zunächst `draft`; die Freigabe bleibt beim Autor.
+
+Nur bestätigte Positionen kommen auf die Karte. Kapitel ohne bestätigte Position bekommen keine Karte. `karten.yml` wird bei jedem Lauf für die erzeugten Kapitel aktualisiert; andere Einträge bleiben.
+
+## Netzfreigabe (Karten und Geocoding)
+
+| Dienst | Host |
+|---|---|
+| Karten | `tile.openstreetmap.org` |
+| Geocoding | `nominatim.openstreetmap.org` |
+
+Ohne `plugins.guide.network: true` sendet das Plugin nichts. In einer Cloud-Umgebung zusätzlich die Hosts eintragen (Claude: Projekteinstellungen → Cloud-Umgebung → Zahnrad → Allowed domains; Wildcards `*.` für Unteradressen; „Allow package managers“ angehakt lassen). GitHub-Actions-Läufe haben offenes Netz und brauchen das nicht. `--probe` prüft beide Hosts mit einem günstigen Aufruf, ohne Manuskripttext.
+
+## Geocoding
+
+```
+python3 .ghostwriter/plugins/guide/scripts/geocode.py <buch> --probe
+python3 .ghostwriter/plugins/guide/scripts/geocode.py <buch> --ort pl-triest --limit 1
+```
+
+- Vorschläge kommen von Nominatim, höchstens eine Abfrage je Sekunde; `--limit` begrenzt den Lauf (Vorgabe 25, 0 = alle). Es geht kein Manuskripttext hinaus.
+- Sie landen in `plugins/guide/geocoding.yml` mit `position.source: suggested`. Sie werden nie gedruckt; GPX und Karte nehmen nur `confirmed`.
+- Übernehmen: `geocode.py <buch> --apply pl-triest` zeigt den Block; mit `--confirm` schreibt es `position.source: confirmed` nach `story/places.yml`. `--force` ersetzt eine vorhandene bestätigte Position.
+- `position.source: confirmed` setzt nur der Autor; der Assistent fragt vorher.
+
 ## GPX für Karten-Apps
 
 ```
@@ -65,8 +105,8 @@ Die Prüfung läuft bei der Projektprüfung und vor einer Auflage:
 python3 scripts/validate_project.py <buch>
 ```
 
-Sie meldet fehlende oder unbestätigte Koordinaten (auch bei Ortsverweisen im Text), fehlende Quellen und Lizenzen bei Plänen und Karten, KI-Pläne und den fehlenden Navigationshinweis. Sie ändert nichts.
+Sie meldet fehlende oder unbestätigte Koordinaten (auch bei Ortsverweisen im Text), fehlende Quellen und Lizenzen bei Plänen, Karten und erzeugten Karten (`karten.yml`), KI-Pläne, unbestätigte Orte auf Karten und den fehlenden Navigationshinweis. Geocoding-Vorschläge erscheinen als Hinweis, nicht als Fehler. Sie ändert nichts.
 
 ## Grenzen
 
-Kein Netz, keine KI-Karten, keine Navigation. Koordinaten, GPX-Dateien und Pläne sind Angaben für ein Buch, nicht für die Steuerung eines Boots. Die GPX-Dateien enthalten Wegpunkte, keine Routen oder Tracks und keine Abbiegehinweise.
+Kein Netz ohne Freigabe (`plugins.guide.network: true`), keine KI-Karten, keine Navigation. Karten sind Übersichten aus OpenStreetMap-Daten (ODbL 1.0), keine Seekarten; die OpenStreetMap-Kacheln werden sparsam abgerufen. Koordinaten, GPX-Dateien, Karten und Pläne sind Angaben für ein Buch, nicht für die Steuerung eines Boots. Die GPX-Dateien enthalten Wegpunkte, keine Routen oder Tracks und keine Abbiegehinweise.

@@ -111,5 +111,50 @@ class GuideCheckTest(unittest.TestCase):
         self.assertTrue(any("art“ muss plan oder karte" in e for e in self.run_check()["errors"]))
 
 
+    def test_generated_map_without_license(self):
+        (self.book / "plugins/guide/karten").mkdir()
+        (self.book / "plugins/guide/karten/karte-ch-02.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+        (self.book / "plugins/guide/karten.yml").write_text(yaml.safe_dump({"karten": [
+            {"kapitel": "ch-02", "titel": "Karte Kapitel 2", "pfad": "plugins/guide/karten/karte-ch-02.png",
+             "quelle": "OpenStreetMap", "ai_generated": False, "hinweis": "Nicht zur Navigation."}
+        ]}, allow_unicode=True), encoding="utf-8")
+        errors = self.run_check()["errors"]
+        self.assertTrue(any("Lizenz fehlt" in e for e in errors))
+
+    def test_generated_map_ai_is_error(self):
+        (self.book / "plugins/guide/karten").mkdir()
+        (self.book / "plugins/guide/karten/karte-ch-02.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+        (self.book / "plugins/guide/karten.yml").write_text(yaml.safe_dump({"karten": [
+            {"kapitel": "ch-02", "titel": "Karte Kapitel 2", "pfad": "plugins/guide/karten/karte-ch-02.png",
+             "quelle": "OpenStreetMap", "lizenz": "ODbL 1.0", "ai_generated": True,
+             "hinweis": "Nicht zur Navigation."}
+        ]}, allow_unicode=True), encoding="utf-8")
+        self.assertTrue(any("KI-erzeugte" in e for e in self.run_check()["errors"]))
+
+    def test_generated_map_with_unconfirmed_place(self):
+        places = yaml.safe_load((self.book / "story/places.yml").read_text(encoding="utf-8"))["places"]
+        places.append({"id": "pl-pula", "name": "Pula", "position": {"lat": 44.87, "lon": 13.85, "source": "suggested"}})
+        (self.book / "story/places.yml").write_text(yaml.safe_dump({"places": places}, allow_unicode=True), encoding="utf-8")
+        (self.book / "plugins/guide/karten").mkdir()
+        (self.book / "plugins/guide/karten/karte-ch-02.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+        (self.book / "plugins/guide/karten.yml").write_text(yaml.safe_dump({"karten": [
+            {"kapitel": "ch-02", "titel": "Karte Kapitel 2", "pfad": "plugins/guide/karten/karte-ch-02.png",
+             "quelle": "OpenStreetMap", "lizenz": "ODbL 1.0", "ai_generated": False,
+             "hinweis": "Nicht zur Navigation.", "orte": ["pl-pula"]}
+        ]}, allow_unicode=True), encoding="utf-8")
+        errors = self.run_check()["errors"]
+        self.assertTrue(any("pl-pula" in e and "keine bestätigte Position" in e for e in errors))
+
+    def test_geocoding_suggestions_are_a_hint(self):
+        (self.book / "plugins/guide/geocoding.yml").write_text(yaml.safe_dump({"vorschlaege": [
+            {"ort": "pl-pula", "name": "Pula",
+             "position": {"lat": 44.87, "lon": 13.85, "source": "suggested"},
+             "dienst": "nominatim", "abgefragt": "2026-12-14", "treffer": 1}
+        ]}, allow_unicode=True), encoding="utf-8")
+        result = self.run_check()
+        self.assertEqual(result["errors"], [])
+        self.assertTrue(any("Geocoding-Vorschläge" in h for h in result["hints"]))
+
+
 if __name__ == "__main__":
     unittest.main()
