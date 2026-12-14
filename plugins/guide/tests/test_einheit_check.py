@@ -20,8 +20,13 @@ class GuideCheckTest(unittest.TestCase):
         (self.book / "story").mkdir()
         (self.book / "plugins" / "guide").mkdir(parents=True)
         (self.book / "ghostwriter.yml").write_text(yaml.safe_dump({
-            "publication": {"rights": "Alle Rechte vorbehalten. Nicht zur Navigation."}
+            "publication": {"rights": "Alle Rechte vorbehalten. Nicht zur Navigation."},
+            "structure": {"chapters": [{"id": "ch-02", "title": "Kapitel 2", "sections": [
+                {"id": "sec-02-02", "title": "Triest", "path": "chapters/02/sections/02.md"}]}]},
         }), encoding="utf-8")
+        (self.book / "chapters" / "02" / "sections").mkdir(parents=True)
+        (self.book / "chapters/02/sections/02.md").write_text(
+            "Anfahrt nach Triest [](ort:pl-triest).", encoding="utf-8")
         (self.book / "story" / "places.yml").write_text(yaml.safe_dump({"places": [
             {"id": "pl-triest", "name": "Triest", "position": {"lat": 45.64, "lon": 13.76, "source": "confirmed"}},
             {"id": "pl-rovinj", "name": "Rovinj", "position": {"lat": 45.08, "lon": 13.64, "source": "confirmed"}},
@@ -74,6 +79,36 @@ class GuideCheckTest(unittest.TestCase):
     def test_missing_notice_in_imprint(self):
         (self.book / "ghostwriter.yml").write_text(yaml.safe_dump({"publication": {"rights": "Alle Rechte vorbehalten."}}))
         self.assertTrue(any("Impressum" in e for e in self.run_check()["errors"]))
+
+    def test_unit_without_place(self):
+        data = yaml.safe_load((self.book / "plugins/guide/einheiten.yml").read_text())
+        del data["einheiten"][0]["ort"]
+        (self.book / "plugins/guide/einheiten.yml").write_text(yaml.safe_dump(data))
+        self.assertTrue(any("Ort fehlt" in e for e in self.run_check()["errors"]))
+
+    def test_place_in_text_without_confirmed_position(self):
+        places = yaml.safe_load((self.book / "story/places.yml").read_text())["places"]
+        places.append({"id": "pl-pula", "name": "Pula", "position": {"lat": 44.87, "lon": 13.85, "source": "suggested"}})
+        (self.book / "story/places.yml").write_text(yaml.safe_dump({"places": places}))
+        (self.book / "chapters/02/sections/02.md").write_text("Weiter nach Pula [](ort:pl-pula).", encoding="utf-8")
+        errors = self.run_check()["errors"]
+        self.assertTrue(any("pl-pula" in e and "im Text hat keine bestätigte Position" in e for e in errors))
+
+    def test_map_without_source_and_license(self):
+        data = yaml.safe_load((self.book / "plugins/guide/plaene.yml").read_text())
+        data["plaene"][0]["art"] = "karte"
+        del data["plaene"][0]["quelle"]
+        del data["plaene"][0]["lizenz"]
+        (self.book / "plugins/guide/plaene.yml").write_text(yaml.safe_dump(data))
+        errors = self.run_check()["errors"]
+        self.assertTrue(any("Quelle fehlt" in e for e in errors))
+        self.assertTrue(any("Lizenz fehlt" in e for e in errors))
+
+    def test_invalid_art(self):
+        data = yaml.safe_load((self.book / "plugins/guide/plaene.yml").read_text())
+        data["plaene"][0]["art"] = "plan3d"
+        (self.book / "plugins/guide/plaene.yml").write_text(yaml.safe_dump(data))
+        self.assertTrue(any("art“ muss plan oder karte" in e for e in self.run_check()["errors"]))
 
 
 if __name__ == "__main__":

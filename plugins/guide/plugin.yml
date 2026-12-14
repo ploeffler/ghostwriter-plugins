@@ -5,13 +5,13 @@ title: { de: Guide, en: Guide }
 description:
   de: Führer-Bücher als Einheiten planen, mit Steckbrief, Ortsangaben, Seekarten-Koordinaten und Prüfungen für Pläne und Karten
   en: Plan guide books as units, with fact sheets, place references, nautical coordinates and checks for plans and maps
-version: 0.1.0
+version: 0.2.0
 ghostwriter: ">=1.9"
 requires_core: [subsections, place_coordinates]
-kinds: [instructions, templates, data, checks]
+kinds: [instructions, templates, data, checks, exports]
 capabilities:
   chat: [scaffold, checklist]
-  scripts: [check]
+  scripts: [check, koordinaten, export]
 commands:
   - { de: Guide, en: Guide, short: GD }
 data_levels: [book]
@@ -47,3 +47,10 @@ checks:
     title: { de: Einheiten und Pläne prüfen, en: Check units and plans }
     script: checks/einheit.py
     scopes: [project, edition]
+exports:
+  gpx:
+    title: { de: GPX je Kapitel, en: GPX per chapter }
+    description:
+      de: Wegpunkte der Einheiten als GPX 1.1 je Kapitel, nur bestätigte Positionen; optional GeoJSON
+      en: Unit waypoints as GPX 1.1 per chapter, confirmed positions only; optional GeoJSON
+    script: exports/gpx.py
