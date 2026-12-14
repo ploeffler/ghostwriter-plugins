@@ -1,0 +1,15 @@
+# Plugin fal (Q233, #804): Erfahrungen und Arbeitsregeln für Medien mit fal.ai.
+# Schema: schemas/plugin.schema.json im Kern. Reine Anleitung, kein eigener Anbieterzugang.
+name: fal
+title: { de: fal.ai, en: fal.ai }
+description:
+  de: Arbeitsregeln und Stolpersteine für Medien mit fal.ai (Bilder, Figuren, Training, Videos)
+  en: Working rules and pitfalls for media with fal.ai (images, characters, training, videos)
+version: 0.1.0
+ghostwriter: ">=1.8"
+kinds: [instructions]
+capabilities:
+  chat: [checklist]
+commands:
+  - { de: fal, en: fal, short: FA }
+secrets: []
