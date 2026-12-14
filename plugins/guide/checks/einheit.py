@@ -13,6 +13,19 @@ import yaml
 
 NOTICE = "nicht zur Navigation"
 COORD = re.compile(r"^\s*\d{1,3}\s*°\s*\d{1,2}(?:[,.]\d+)?\s*′\s*[NS]\s+\d{1,3}\s*°\s*\d{1,2}(?:[,.]\d+)?\s*′\s*[EW]\s*$")
+REF = re.compile(r"\[\]\(ort:([^)\s]+)\)")
+CODE = re.compile(r"(?s)```.*?```|~~~.*?~~~|`[^`\n]*`|<!--.*?-->")
+
+
+def refs(markdown):
+    """[(Ort-ID, Zeile)] der Ortsverweise im Text, ohne Code und Kommentare."""
+    masked = CODE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), markdown or "")
+    return [(m.group(1), masked.count("\n", 0, m.start()) + 1) for m in REF.finditer(masked)]
+
+
+def position_confirmed(place):
+    position = (place or {}).get("position")
+    return isinstance(position, dict) and position.get("source") == "confirmed"
 
 
 def read_yaml(path):
@@ -42,6 +55,7 @@ def main():
 
     units_data = read_yaml(book / "plugins" / "guide" / "einheiten.yml")
     units = units_data.get("einheiten") if isinstance(units_data, dict) else None
+    unconfirmed = set()
     if units is None:
         hints.append("Keine plugins/guide/einheiten.yml gefunden; Einheiten werden nicht geprüft.")
     elif not isinstance(units, list) or not units:
@@ -58,8 +72,8 @@ def main():
             elif place_id not in places:
                 errors.append(f"{label}: Ort „{place_id}“ fehlt in story/places.yml.")
             else:
-                position = places[place_id].get("position")
-                if not isinstance(position, dict) or position.get("source") != "confirmed":
+                if not position_confirmed(places[place_id]):
+                    unconfirmed.add(place_id)
                     errors.append(f"{label}: Position von „{place_id}“ ist nicht bestätigt (position.source: confirmed).")
             coord = text(unit.get("koordinate"))
             if not coord:
@@ -79,9 +93,13 @@ def main():
                 if not isinstance(plan, dict):
                     errors.append(f"Plan {number}: Eintrag ist kein Objekt.")
                     continue
-                label = text(plan.get("titel")) or text(plan.get("id")) or f"Plan {number}"
+                art = text(plan.get("art")).lower() or "plan"
+                label = text(plan.get("titel")) or text(plan.get("id")) or f"{'Karte' if art == 'karte' else 'Plan'} {number}"
+                if art not in ("plan", "karte"):
+                    art = "plan"
+                    errors.append(f"{label}: „art“ muss plan oder karte sein.")
                 if plan.get("ai_generated") is True:
-                    errors.append(f"{label}: KI-erzeugte Pläne sind nicht erlaubt (ai_generated: true).")
+                    errors.append(f"{label}: KI-erzeugte Pläne und Karten sind nicht erlaubt (ai_generated: true).")
                 if not text(plan.get("quelle")):
                     errors.append(f"{label}: Quelle fehlt.")
                 if not (text(plan.get("lizenz")) or text(plan.get("license"))):
@@ -92,9 +110,26 @@ def main():
                     try:
                         notice += "\n" + (book / path).read_text(encoding="utf-8")
                     except OSError:
-                        errors.append(f"{label}: Plandatei „{path}“ fehlt.")
+                        errors.append(f"{label}: {'Kartendatei' if art == 'karte' else 'Plandatei'} „{path}“ fehlt.")
                 if NOTICE.lower() not in notice.lower():
-                    errors.append(f"{label}: Hinweis „{NOTICE}“ fehlt am Plan.")
+                    errors.append(f"{label}: Hinweis „{NOTICE}“ fehlt ({'an der Karte' if art == 'karte' else 'am Plan'}).")
+
+    reported = set(unconfirmed)
+    for chapter in (config.get("structure") or {}).get("chapters") or []:
+        for section in (chapter or {}).get("sections") or []:
+            rel = text((section or {}).get("path"))
+            if not rel:
+                continue
+            try:
+                markdown = (book / rel).read_text(encoding="utf-8")
+            except OSError:
+                continue
+            for place_id, line in refs(markdown):
+                place = places.get(place_id)
+                if place is None or position_confirmed(place) or place_id in reported:
+                    continue
+                reported.add(place_id)
+                errors.append(f"{rel}, Zeile {line}: Ort „{place_id}“ im Text hat keine bestätigte Position (position.source: confirmed).")
 
     imprint = ""
     for rel in ("plugins/guide/impressum.md", "frontmatter/impressum.md", "matter/impressum.md"):
