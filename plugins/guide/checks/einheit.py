@@ -83,36 +83,54 @@ def main():
             if unit.get("koordinate_bestaetigt") is not True:
                 errors.append(f"{label}: Koordinate ist nicht als bestätigt markiert (koordinate_bestaetigt: true).")
 
-    plans_data = read_yaml(book / "plugins" / "guide" / "plaene.yml")
-    plans = plans_data.get("plaene") if isinstance(plans_data, dict) else None
-    if plans is not None:
-        if not isinstance(plans, list):
-            errors.append("plugins/guide/plaene.yml: „plaene“ muss eine Liste sein.")
-        else:
-            for number, plan in enumerate(plans, 1):
-                if not isinstance(plan, dict):
-                    errors.append(f"Plan {number}: Eintrag ist kein Objekt.")
-                    continue
-                art = text(plan.get("art")).lower() or "plan"
-                label = text(plan.get("titel")) or text(plan.get("id")) or f"{'Karte' if art == 'karte' else 'Plan'} {number}"
-                if art not in ("plan", "karte"):
-                    art = "plan"
-                    errors.append(f"{label}: „art“ muss plan oder karte sein.")
-                if plan.get("ai_generated") is True:
-                    errors.append(f"{label}: KI-erzeugte Pläne und Karten sind nicht erlaubt (ai_generated: true).")
-                if not text(plan.get("quelle")):
-                    errors.append(f"{label}: Quelle fehlt.")
-                if not (text(plan.get("lizenz")) or text(plan.get("license"))):
-                    errors.append(f"{label}: Lizenz fehlt.")
-                notice = text(plan.get("hinweis"))
-                path = text(plan.get("pfad"))
-                if path:
+    for filename, key in (("plaene.yml", "plaene"), ("karten.yml", "karten")):
+        data = read_yaml(book / "plugins" / "guide" / filename)
+        entries = data.get(key) if isinstance(data, dict) else None
+        if entries is None:
+            continue
+        if not isinstance(entries, list):
+            errors.append(f"plugins/guide/{filename}: „{key}“ muss eine Liste sein.")
+            continue
+        default_art = "karte" if filename == "karten.yml" else "plan"
+        for number, plan in enumerate(entries, 1):
+            if not isinstance(plan, dict):
+                errors.append(f"Plan {number}: Eintrag ist kein Objekt.")
+                continue
+            art = text(plan.get("art")).lower() or default_art
+            label = text(plan.get("titel")) or text(plan.get("id")) or f"{'Karte' if art == 'karte' else 'Plan'} {number}"
+            if art not in ("plan", "karte"):
+                art = "plan"
+                errors.append(f"{label}: „art“ muss plan oder karte sein.")
+            if plan.get("ai_generated") is True:
+                errors.append(f"{label}: KI-erzeugte Pläne und Karten sind nicht erlaubt (ai_generated: true).")
+            if not text(plan.get("quelle")):
+                errors.append(f"{label}: Quelle fehlt.")
+            if not (text(plan.get("lizenz")) or text(plan.get("license"))):
+                errors.append(f"{label}: Lizenz fehlt.")
+            notice = text(plan.get("hinweis"))
+            path = text(plan.get("pfad"))
+            if path:
+                file = book / path
+                if not file.is_file():
+                    errors.append(f"{label}: {'Kartendatei' if art == 'karte' else 'Plandatei'} „{path}“ fehlt.")
+                elif file.suffix.lower() in (".md", ".txt", ".svg"):
                     try:
-                        notice += "\n" + (book / path).read_text(encoding="utf-8")
-                    except OSError:
-                        errors.append(f"{label}: {'Kartendatei' if art == 'karte' else 'Plandatei'} „{path}“ fehlt.")
-                if NOTICE.lower() not in notice.lower():
-                    errors.append(f"{label}: Hinweis „{NOTICE}“ fehlt ({'an der Karte' if art == 'karte' else 'am Plan'}).")
+                        notice += "\n" + file.read_text(encoding="utf-8")
+                    except (OSError, UnicodeDecodeError):
+                        pass
+            if NOTICE.lower() not in notice.lower():
+                errors.append(f"{label}: Hinweis „{NOTICE}“ fehlt ({'an der Karte' if art == 'karte' else 'am Plan'}).")
+            for place_id in plan.get("orte") or []:
+                if place_id not in places:
+                    errors.append(f"{label}: Ort „{place_id}“ fehlt in story/places.yml.")
+                elif not position_confirmed(places[place_id]):
+                    errors.append(f"{label}: Ort „{place_id}“ hat keine bestätigte Position (position.source: confirmed).")
+
+    geo = read_yaml(book / "plugins" / "guide" / "geocoding.yml")
+    geo_entries = geo.get("vorschlaege") if isinstance(geo, dict) else None
+    if isinstance(geo_entries, list) and geo_entries:
+        hints.append(f"{len(geo_entries)} Geocoding-Vorschläge warten auf Bestätigung; sie werden nicht gedruckt "
+                     "(plugins/guide/geocoding.yml).")
 
     reported = set(unconfirmed)
     for chapter in (config.get("structure") or {}).get("chapters") or []:

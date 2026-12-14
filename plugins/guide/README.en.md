@@ -2,16 +2,18 @@
 
 [Deutsch](README.md) · English
 
-Plan guide books as units: scaffold, fact sheet, place references, nautical coordinates and checks for plans and maps.
+Plan guide books as units: scaffold, fact sheet, place references, nautical coordinates, GPX, OpenStreetMap overview maps and geocoding suggestions.
 
 ## What the plugin provides
 
 - **Unit:** section scaffold with overview, access, on site and supplies.
 - **Fact sheet:** table from the fields of the area profile.
-- **Data:** `plugins/guide/einheiten.yml` and `plugins/guide/plaene.yml` in the book.
+- **Data:** `plugins/guide/einheiten.yml`, `plugins/guide/plaene.yml`, `plugins/guide/karten.yml` and `plugins/guide/geocoding.yml` in the book.
 - **Coordinates:** conversion between decimal degrees and degrees/decimal minutes (`scripts/koordinaten.py`), notation per profile.
 - **GPX:** waypoints per chapter as GPX 1.1, confirmed positions only, optional GeoJSON (`exports/gpx.py`).
-- **Checks:** place and confirmed coordinate per unit; confirmed position also for place references in the text; source and licence per plan and per map; no AI-generated plan; “not for navigation” notice in the imprint and on every plan.
+- **Overview map:** per chapter from the confirmed place positions, OpenStreetMap tiles, licence notice on the map and in `karten.yml`, no AI maps (`scripts/karte.py`).
+- **Geocoding:** suggestions from place names via Nominatim, always `position.source: suggested`, printed only after confirmation (`scripts/geocode.py`).
+- **Checks:** place and confirmed coordinate per unit; confirmed position also for place references in the text; source and licence per plan, per map and per generated map; no AI-generated plan; “not for navigation” notice in the imprint and on every plan; no unconfirmed places on maps.
 
 ## Profile
 
@@ -26,6 +28,27 @@ python3 scripts/plugins.py export guide/gpx <book> --fields '{"geojson": true}'
 ```
 
 The conversion rounds to one decimal minute and writes `45°38,6′ N 013°45,5′ E`; profile `revier` uses a three-digit longitude, the other profiles do not. The GPX export writes one file per chapter to `exports/guide/` (never into the manuscript), with the unit places in book order and confirmed positions only. The files open in map apps such as OsmAnd, Garmin BaseCamp or QGIS.
+
+## Overview maps and geocoding
+
+Maps and geocoding need an explicit permission in the book: `plugins.guide.network: true`. In a cloud environment, also allow the hosts:
+
+| Service | Host |
+|---|---|
+| Maps | `tile.openstreetmap.org` |
+| Geocoding | `nominatim.openstreetmap.org` |
+
+```
+python3 .ghostwriter/plugins/guide/scripts/karte.py <book> --probe
+python3 .ghostwriter/plugins/guide/scripts/karte.py <book> --kapitel ch-02
+python3 .ghostwriter/plugins/guide/scripts/geocode.py <book> --probe
+python3 .ghostwriter/plugins/guide/scripts/geocode.py <book> --ort pl-triest --limit 1
+python3 .ghostwriter/plugins/guide/scripts/geocode.py <book> --apply pl-triest --confirm
+```
+
+The map is built from the confirmed positions of the places in the chapter and written to `plugins/guide/karten/`; `plugins/guide/karten.yml` records source, licence (ODbL 1.0), `ai_generated: false`, notice and places. The map shows “© OpenStreetMap contributors · ODbL 1.0” and “Not for navigation.” The assistant places it as a medium after approval with `scripts/images.py add … --source own --credit "© OpenStreetMap contributors, ODbL 1.0"`.
+
+Geocoding suggestions land in `plugins/guide/geocoding.yml` with `position.source: suggested`. They are never printed; GPX and maps take `confirmed` only. `--apply` shows the block, `--confirm` writes `position.source: confirmed` to `story/places.yml`. Only the author sets `confirmed`.
 
 ## Check
 
