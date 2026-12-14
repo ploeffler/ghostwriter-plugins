@@ -1,0 +1,22 @@
+# Plugin leserunde (ghostwriter-plugins#7, GhostWriter#649). Schema: schemas/plugin.schema.json im Kern.
+name: leserunde
+title: { de: Leserunde, en: Reading round }
+description:
+  de: Testleser-Runden mit Fragebogen, Antworten, Auswertung über alle Leser und Befunden mit Quelle „Testleser“
+  en: Test-reader rounds with a questionnaire, answers, evaluation across all readers and findings sourced as “test reader”
+version: 0.1.0
+ghostwriter: ">=1.9"
+kinds: [instructions, data, checks]
+capabilities:
+  chat: [runde, fragebogen, auswertung]
+  scripts: [check, runde, fragebogen, antwort, auswertung, liste]
+commands:
+  - { de: Leserunde, en: Reading round, short: LR }
+  - { de: Testleser-Fragebogen, en: Test-reader questionnaire, short: TF }
+secrets: []
+data_levels: [book]
+checks:
+  runden:
+    title: { de: Leserunden prüfen, en: Check reading rounds }
+    script: checks/leserunde.py
+    scopes: [project]
