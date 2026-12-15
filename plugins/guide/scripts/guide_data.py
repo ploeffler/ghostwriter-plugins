@@ -4,6 +4,7 @@
 Liest nur: `story/places.yml`, `plugins/guide/einheiten.yml` und die Kapitel aus
 `ghostwriter.yml`. Keine Netz- oder Schreibzugriffe.
 """
+import math
 import re
 from pathlib import Path
 
@@ -37,9 +38,13 @@ def confirmed(place):
     position = (place or {}).get("position")
     if not isinstance(position, dict) or position.get("source") != "confirmed":
         return None
+    if any(isinstance(position.get(key), bool) for key in ("lat", "lon")):
+        return None
     try:
         lat, lon = float(position["lat"]), float(position["lon"])
     except (KeyError, TypeError, ValueError):
+        return None
+    if not (math.isfinite(lat) and math.isfinite(lon) and -90 <= lat <= 90 and -180 <= lon <= 180):
         return None
     return lat, lon
 

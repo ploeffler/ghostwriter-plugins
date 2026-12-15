@@ -79,6 +79,19 @@ class GpxExportTest(unittest.TestCase):
         self.assertNotIn("Pula", text)
         self.assertIn("ohne Bestätigung ausgelassen", result["note"])
 
+    def test_invalid_confirmed_coordinates_never_exported(self):
+        path = self.book / "story/places.yml"
+        for value in (float("nan"), float("inf"), -91, True, None):
+            with self.subTest(value=value):
+                data = yaml.safe_load(path.read_text())
+                data["places"][0]["position"]["lat"] = value
+                path.write_text(yaml.safe_dump(data))
+                result = self.run_export({"geojson": True})
+                content = "".join(f["content"] for f in result["files"])
+                self.assertNotIn("Triest", content)
+                self.assertNotIn("NaN", content)
+                self.assertNotIn("Infinity", content)
+
     def test_geojson_optional(self):
         result = self.run_export({"geojson": True})
         names = [f["path"] for f in result["files"]]

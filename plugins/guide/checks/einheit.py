@@ -11,6 +11,10 @@ from pathlib import Path
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from guide_data import confirmed
+from koordinaten import from_text
+
 NOTICE = "nicht zur Navigation"
 COORD = re.compile(r"^\s*\d{1,3}\s*°\s*\d{1,2}(?:[,.]\d+)?\s*′\s*[NS]\s+\d{1,3}\s*°\s*\d{1,2}(?:[,.]\d+)?\s*′\s*[EW]\s*$")
 REF = re.compile(r"\[\]\(ort:([^)\s]+)\)")
@@ -24,8 +28,7 @@ def refs(markdown):
 
 
 def position_confirmed(place):
-    position = (place or {}).get("position")
-    return isinstance(position, dict) and position.get("source") == "confirmed"
+    return confirmed(place) is not None
 
 
 def read_yaml(path):
@@ -55,9 +58,13 @@ def main():
 
     units_data = read_yaml(book / "plugins" / "guide" / "einheiten.yml")
     units = units_data.get("einheiten") if isinstance(units_data, dict) else None
+    profile = ((config.get("plugins") or {}).get("guide") or {}).get("profile", "revier")
+    profile_data = read_yaml(Path(__file__).resolve().parents[1] / "schemas" / "profil-revier.yml")
+    required_fields = {key: value for key, value in profile_data.get("fields", {}).items()
+                       if value.get("required")} if profile == "revier" else {}
     unconfirmed = set()
     if units is None:
-        hints.append("Keine plugins/guide/einheiten.yml gefunden; Einheiten werden nicht geprüft.")
+        errors.append("Keine plugins/guide/einheiten.yml gefunden; Einheiten können nicht geprüft werden.")
     elif not isinstance(units, list) or not units:
         errors.append("plugins/guide/einheiten.yml enthält keine Einheiten.")
     else:
@@ -66,6 +73,9 @@ def main():
                 errors.append(f"Einheit {number}: Eintrag ist kein Objekt.")
                 continue
             label = text(unit.get("titel")) or f"Einheit {number}"
+            for key, field in required_fields.items():
+                if not unit.get(key) or not text(unit.get(key)):
+                    errors.append(f"{label}: Pflichtangabe „{field['label']['de']}“ fehlt ({key}).")
             place_id = text(unit.get("ort"))
             if not place_id:
                 errors.append(f"{label}: Ort fehlt.")
@@ -74,12 +84,17 @@ def main():
             else:
                 if not position_confirmed(places[place_id]):
                     unconfirmed.add(place_id)
-                    errors.append(f"{label}: Position von „{place_id}“ ist nicht bestätigt (position.source: confirmed).")
+                    errors.append(f"{label}: Position von „{place_id}“ ist nicht bestätigt oder ungültig (gültige WGS84-Werte und position.source: confirmed erforderlich).")
             coord = text(unit.get("koordinate"))
             if not coord:
                 errors.append(f"{label}: Koordinate fehlt.")
             elif not COORD.fullmatch(coord):
                 errors.append(f"{label}: Koordinate „{coord}“ ist nicht in Seekarten-Schreibweise (z. B. 45°38,6′ N 013°45,5′ E).")
+            else:
+                try:
+                    from_text(coord)
+                except ValueError:
+                    errors.append(f"{label}: Koordinate liegt außerhalb gültiger WGS84-Grad-/Minutengrenzen.")
             if unit.get("koordinate_bestaetigt") is not True:
                 errors.append(f"{label}: Koordinate ist nicht als bestätigt markiert (koordinate_bestaetigt: true).")
 
