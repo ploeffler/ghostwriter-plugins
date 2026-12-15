@@ -1,0 +1,7 @@
+places:
+- id: pl-testhafen
+  name: Testhafen
+  position:
+    lat: 45.64333333333333
+    lon: 13.758333333333333
+    source: confirmed

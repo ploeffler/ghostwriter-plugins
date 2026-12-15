@@ -35,6 +35,13 @@ class GuideCheckTest(unittest.TestCase):
             {"titel": "Triest", "ort": "pl-triest", "koordinate": "45°38,6′ N 013°45,5′ E", "koordinate_bestaetigt": True},
             {"titel": "Rovinj", "ort": "pl-rovinj", "koordinate": "45°04,8′ N 013°38,4′ E", "koordinate_bestaetigt": True},
         ]}), encoding="utf-8")
+        units_path = self.book / "plugins/guide/einheiten.yml"
+        units = yaml.safe_load(units_path.read_text())
+        for unit in units["einheiten"]:
+            unit.update(ansteuerung="Nur Testdaten", liegeplaetze=["Testliegeplatz"],
+                        wassertiefen="Unbekannt; vor Ort prüfen", versorgung="Unbekannt",
+                        formalitaeten="Vor Ort prüfen")
+        units_path.write_text(yaml.safe_dump(units))
         (self.book / "plugins" / "guide" / "plaene.yml").write_text(yaml.safe_dump({"plaene": [
             {"id": "karte-triest", "titel": "Karte Triest", "pfad": "plaene/triest.md",
              "quelle": "OpenStreetMap", "lizenz": "CC BY-SA 4.0", "ai_generated": False,
@@ -51,6 +58,47 @@ class GuideCheckTest(unittest.TestCase):
 
     def test_valid_fixture(self):
         self.assertEqual(self.run_check()["errors"], [])
+
+    def test_required_profile_field_missing(self):
+        path = self.book / "plugins/guide/einheiten.yml"
+        data = yaml.safe_load(path.read_text())
+        del data["einheiten"][0]["ansteuerung"]
+        path.write_text(yaml.safe_dump(data))
+        self.assertTrue(any("Ansteuerung“ fehlt" in e for e in self.run_check()["errors"]))
+
+    def test_invalid_confirmed_position_is_error(self):
+        path = self.book / "story/places.yml"
+        for value in (None, float("nan"), float("inf"), 91, True):
+            with self.subTest(value=value):
+                data = yaml.safe_load(path.read_text())
+                data["places"][0]["position"]["lat"] = value
+                path.write_text(yaml.safe_dump(data))
+                self.assertTrue(any("pl-triest" in e for e in self.run_check()["errors"]))
+
+    def test_invalid_minutes_are_error(self):
+        path = self.book / "plugins/guide/einheiten.yml"
+        data = yaml.safe_load(path.read_text())
+        data["einheiten"][0]["koordinate"] = "45°99,0′ N 013°45,5′ E"
+        path.write_text(yaml.safe_dump(data))
+        self.assertTrue(any("WGS84" in e for e in self.run_check()["errors"]))
+
+    def test_missing_units_is_error(self):
+        (self.book / "plugins/guide/einheiten.yml").unlink()
+        self.assertTrue(any("einheiten.yml" in e for e in self.run_check()["errors"]))
+
+    def test_worked_example_passes_check_and_export(self):
+        book = PLUGIN / "examples/revier"
+        run = subprocess.run([sys.executable, str(SCRIPT)],
+                             input=json.dumps({"scope": "edition", "book": str(book)}),
+                             capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(json.loads(run.stdout)["errors"], [])
+        export = subprocess.run([sys.executable, str(PLUGIN / "exports/gpx.py")],
+                                input=json.dumps({"book": str(book)}), capture_output=True, text=True)
+        self.assertEqual(export.returncode, 0, export.stderr)
+        result = json.loads(export.stdout)
+        self.assertEqual([f["path"] for f in result["files"]], ["kapitel-ch-02.gpx"])
+        self.assertIn("Nicht zur Navigation", result["files"][0]["content"])
 
     def test_missing_coordinate(self):
         data = yaml.safe_load((self.book / "plugins/guide/einheiten.yml").read_text())

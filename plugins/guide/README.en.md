@@ -57,3 +57,18 @@ python3 scripts/validate_project.py <book>
 ```
 
 The check changes nothing. It runs during the project check and before an edition.
+
+
+## Worked example and v1.9.13 acceptance
+
+[`examples/revier/`](examples/revier/) is a complete synthetic coastal-guide example with chapter 2.2, a place reference, a confirmed test position and all required profile fields. These are format fixtures, not real harbour information. Confirmation applies only to the fixture; the author must confirm real book positions separately. No third-party chart is included.
+
+Required fields from `schemas/profil-revier.yml` are now checked. Mark unknown facts explicitly as unknown rather than inventing them. Missing units and invalid WGS84 values are errors even with `source: confirmed`; GPX and maps exclude invalid positions.
+
+Pending live acceptance: publish `guide-v0.3.1` after approval, enable via the normal book update, create a unit and fact sheet, confirm its documented position as the author, check missing-field/unconfirmed-position/missing-license/AI-chart counterexamples, open exported GPX in a mapping app, generate a map only after network consent, and inspect attribution and “Nicht zur Navigation” in the proof. Peter must confirm the chat and web views. Export goes under `exports/guide/`, never into the manuscript.
+
+Offline tests do not establish live book-update, mapping-app, chat/web or print-proof acceptance. Other profiles, personal area booklets and place cards are outside this MVP.
+
+---
+Developed with support from Claude (Anthropic)
+Developed with support from Codex (OpenAI)

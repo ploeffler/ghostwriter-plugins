@@ -1,0 +1,13 @@
+einheiten:
+- titel: Testhafen
+  ort: pl-testhafen
+  koordinate: 45°38,6′ N 013°45,5′ E
+  koordinate_bestaetigt: true
+  ansteuerung: 'Keine Ansteuerungsempfehlung: künstliche Testdaten.'
+  liegeplaetze:
+  - Testliegeplatz, keine reale Zusage
+  wassertiefen: Unbekannt; kein Tiefennachweis.
+  versorgung: Keine belegten Angaben.
+  funkkanal: Unbekannt.
+  formalitaeten: Vor Nutzung amtliche Angaben einholen.
+  stand: Künstliches Beispiel, 15.12.2026

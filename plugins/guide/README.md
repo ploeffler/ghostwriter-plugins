@@ -57,3 +57,31 @@ python3 scripts/validate_project.py <buch>
 ```
 
 Die Prüfung ändert nichts. Sie läuft bei der Projektprüfung und vor einer Auflage.
+
+
+## Ausgefülltes Beispiel und Abnahme für v1.9.13
+
+[`examples/revier/`](examples/revier/) enthält ein ausgefülltes, künstliches Revier-Beispiel mit Kapitel 2.2, Ortsverweis, bestätigter Testposition und allen Pflichtfeldern. Es belegt das Datenformat, keine tatsächlichen Hafenangaben. Die Bestätigung gilt ausschließlich innerhalb dieser Testdaten; sie ersetzt keine Bestätigung des Autors im eigenen Buch. Es gibt keinen Plan und damit keine fremden Kartenrechte.
+
+Im Programm-Repository, nach Einsetzen des lokalen Pluginpfads:
+
+```sh
+python3 scripts/plugins.py export guide/gpx <buch>
+python3 scripts/validate_project.py <buch>
+```
+
+Für ein vorhandenes Revier-Buch sind die in `schemas/profil-revier.yml` als erforderlich markierten Angaben jetzt tatsächlich Pflicht; unbekannte Tatsachen ausdrücklich als unbekannt kennzeichnen, keine Werte erfinden. Fehlende Einheiten sind ein Fehler, ungültige WGS84-Werte auch bei `source: confirmed` gesperrt. GPX und Karte lassen ungültige Positionen aus.
+
+Vor Veröffentlichung am Testbuch prüfen (noch keine bestätigte Live-Abnahme):
+
+1. Nach Freigabe und Tag `guide-v0.3.1` Plugin über den normalen Updateweg einschalten; im Chat und in der Web-App Beschreibung und Einheit öffnen.
+2. Kapitel 2.2 mit Gerüst und Steckbrief anlegen, belegte Daten übernehmen; Ortsposition nur vom Autor bestätigen lassen.
+3. Pflichtangabe entfernen, Position unbestätigt setzen, Lizenz entfernen und KI-Plan eintragen: jeweils Fehler; danach gültigen Stand wiederherstellen.
+4. GPX je Kapitel exportieren, Reihenfolge und Koordinaten in einer Karten-App ansehen. Export schreibt nur `exports/guide/`, nicht das Manuskript.
+5. Karte erst nach eigener Netzfreigabe erstellen; Quellenzeile und „Nicht zur Navigation“ auf Karte und Probedruck prüfen. Peter bestätigt Chat-/Web-Ansicht.
+
+Automatische Tests prüfen Daten und Ausgaben offline. Karten-App, öffentlicher Plugin-Tag, echtes Buchupdate, Chat-/Web-Ansicht und Probedruck bleiben gesonderte Abnahmeschritte. Andere Profile, Gebietshefte und Ortskärtchen gehören nicht zu diesem MVP.
+
+---
+Entwickelt mit Unterstützung von Claude (Anthropic)
+Entwickelt mit Unterstützung von Codex (OpenAI)

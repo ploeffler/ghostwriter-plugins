@@ -12,7 +12,14 @@ Dieses Plugin plant Führer-Bücher als Einheiten. Es bringt das Gerüst, den St
        ort: pl-triest
        koordinate: "45°38,6′ N 013°45,5′ E"
        koordinate_bestaetigt: true
+       ansteuerung: "Unbekannt; nur belegte Angaben übernehmen."
+       liegeplaetze: ["Unbekannt"]
+       wassertiefen: "Unbekannt; kein Tiefennachweis."
+       versorgung: "Unbekannt"
+       formalitaeten: "Amtliche Angaben vor Ort prüfen."
    ```
+
+Die Bestätigung im Beispiel ist keine Bestätigung realer Hafendaten; im eigenen Buch bestätigt nur der Autor eine belegte Position. Ein vollständiges künstliches Beispiel steht unter `examples/revier/`.
 
 2. Lege den Ort in `story/places.yml` an. Nur eine bestätigte Position (`position.source: confirmed`) wird gedruckt.
 3. Nutze die Vorlage `einheit` für den Abschnitt: Überblick, Anfahrt, Vor Ort, Versorgung.
@@ -105,8 +112,12 @@ Die Prüfung läuft bei der Projektprüfung und vor einer Auflage:
 python3 scripts/validate_project.py <buch>
 ```
 
-Sie meldet fehlende oder unbestätigte Koordinaten (auch bei Ortsverweisen im Text), fehlende Quellen und Lizenzen bei Plänen, Karten und erzeugten Karten (`karten.yml`), KI-Pläne, unbestätigte Orte auf Karten und den fehlenden Navigationshinweis. Geocoding-Vorschläge erscheinen als Hinweis, nicht als Fehler. Sie ändert nichts.
+Sie meldet fehlende Einheiten, fehlende Pflichtfelder des Revier-Profils, ungültige WGS84-Werte und fehlende oder unbestätigte Koordinaten (auch bei Ortsverweisen im Text), fehlende Quellen und Lizenzen bei Plänen, Karten und erzeugten Karten (`karten.yml`), KI-Pläne, unbestätigte Orte auf Karten und den fehlenden Navigationshinweis. Geocoding-Vorschläge erscheinen als Hinweis, nicht als Fehler. Sie ändert nichts.
 
 ## Grenzen
 
 Kein Netz ohne Freigabe (`plugins.guide.network: true`), keine KI-Karten, keine Navigation. Karten sind Übersichten aus OpenStreetMap-Daten (ODbL 1.0), keine Seekarten; die OpenStreetMap-Kacheln werden sparsam abgerufen. Koordinaten, GPX-Dateien, Karten und Pläne sind Angaben für ein Buch, nicht für die Steuerung eines Boots. Die GPX-Dateien enthalten Wegpunkte, keine Routen oder Tracks und keine Abbiegehinweise.
+
+---
+Entwickelt mit Unterstützung von Claude (Anthropic)
+Entwickelt mit Unterstützung von Codex (OpenAI)

@@ -4,9 +4,9 @@
 name: guide
 title: { de: Guide, en: Guide }
 description:
-  de: Führer-Bücher als Einheiten planen, mit Steckbrief, Ortsangaben, Seekarten-Koordinaten, GPX, Übersichtskarten und Geocoding-Vorschlägen
-  en: Plan guide books as units, with fact sheets, place references, nautical coordinates, GPX, overview maps and geocoding suggestions
-version: 0.3.0
+  de: Führer-Bücher als Einheiten planen, mit Steckbrief, Ortsangaben, Seekarten-Koordinaten, GPX, Übersichtskarten und Geocoding-Vorschlägen.
+  en: Plan guide books as units, with fact sheets, place references, nautical coordinates, GPX, overview maps and geocoding suggestions.
+version: 0.3.1
 ghostwriter: ">=1.9"
 requires_core: [subsections, place_coordinates]
 kinds: [instructions, templates, data, checks, exports]

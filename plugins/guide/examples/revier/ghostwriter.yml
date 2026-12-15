@@ -1,0 +1,16 @@
+project:
+  title: Revier-Beispiel – künstliche Testdaten
+publication:
+  rights: Nicht zur Navigation. Künstliche Testdaten ohne Auskunft über reale Häfen.
+plugins:
+  guide:
+    profile: revier
+    network: false
+structure:
+  chapters:
+  - id: ch-02
+    title: Testrevier
+    sections:
+    - id: sec-02-02
+      title: Testhafen
+      path: chapters/02/sections/02.md
