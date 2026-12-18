@@ -5,7 +5,7 @@
 Plugin **figuren** (ghostwriter-plugins#6): Bilder für Romanfiguren und Gespräche mit Figuren. Es übernimmt die Kernfunktionen **Figurenbild** (GhostWriter#540) und **Figurengespräch** (#432, #430) als Plugin; ohne das Plugin arbeitet der Kern wie bisher.
 
 - **Figurenbild** (FB): Bildstil des Projekts, Prompt aus Figurenprofil und Stil, Bildvarianten je Figur mit Prompt und Prüfsumme, gezielte Änderungen wie „nur Kleidung“, Prüfung auf veränderte Dateien und gleiche Kleidung.
-- **Figurengespräch**: im Chat mit einer Figur sprechen, mit Wissensstand bis zu einer Stelle im Buch; Erkenntnisse kommen nur einzeln und nach Bestätigung ins Figurenprofil.
+- **Figurengespräch**: im Chat mit einer Figur sprechen, mit Wissensstand bis zu einer Stelle im Buch; Fundstücke und Erkenntnisse kommen nur einzeln und nach Bestätigung ins Figurenprofil, die Ausbeute am Ende sichert das Gespräch und übernimmt nur Angekreuztes.
 
 ## Fähigkeitsstufen
 
