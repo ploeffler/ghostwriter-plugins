@@ -6,9 +6,24 @@ Optional extensions for [GhostWriter](https://github.com/ploeffler/GhostWriter).
 
 The format (`plugin.yml`, wrappers per chat client) lives in the core: [Plugins](https://github.com/ploeffler/GhostWriter/blob/main/docs/PLUGINS.en.md), schema `schemas/plugin.schema.json` ([#2](https://github.com/ploeffler/ghostwriter-plugins/issues/2)). Example: [`plugins/hello/`](plugins/hello/). Plugins: [`fal`](plugins/fal/) (working rules for media with fal.ai, [#804](https://github.com/ploeffler/GhostWriter/issues/804)), [`film`](plugins/film/) (teaser and short film, [#3](https://github.com/ploeffler/ghostwriter-plugins/issues/3)), [`figuren`](plugins/figuren/) (character images and talking to characters, [#6](https://github.com/ploeffler/ghostwriter-plugins/issues/6)), [`erinnerung`](plugins/erinnerung/) (anecdotes and material, [#5](https://github.com/ploeffler/ghostwriter-plugins/issues/5)), [`leserunde`](plugins/leserunde/) (test-reader questionnaire and evaluation, [#7](https://github.com/ploeffler/ghostwriter-plugins/issues/7)), [`guide`](plugins/guide/) (guide books as units, [#1](https://github.com/ploeffler/ghostwriter-plugins/issues/1)), `hello` (example).
 
+## Merging and releasing
+
+`validate` checks pull requests. When a pull request is green, its author sets the label `merge-bereit`; the merge watcher (`.github/workflows/merge-watch.yml`) then takes it as a merge commit. It applies the same rules as in the main repository: no draft, against `main`, `validate` green on the current head, no open change request, head commit resting for five minutes; at most one merge per run. The logic lives once in the main repository (`scripts/merge_watch.py`, [#1593](https://github.com/ploeffler/GhostWriter/issues/1593)); this repository calls it, because a run in the main repository cannot write here with its token.
+
+The standing approval is bound to the version: it applies while the program version of the main repository does not exceed the limit in the repository variable `AUTO_MERGE_BIS` (Settings → Secrets and variables → Actions → Variables). Without the variable, the fallback in the program applies; the run names limit and source. GW-CODEBOSS sets it before every start.
+
+Release order (only after Peter's approval):
+
+1. The pull requests are green and carry `merge-bereit`; the watcher merges, by hand in case of a conflict.
+2. `main` is green: the watcher starts `validate` after the merge itself; otherwise Actions → "validate" → "Run workflow".
+3. Set the tag (next section): first with `dry_run`, then without.
+4. Only then does the tag reach the books through the daily update run.
+
+Nobody merges, tags or releases without explicit approval; the watcher only carries out the standing approval.
+
 ## Releasing a version (set the tag)
 
-The update run in a book reads a plugin's version from its tag `<name>-v<version>` (e.g. `film-v0.1.0`). After merging a new version, set the tag: Actions → "Plugin-Tag setzen" → enter the plugin name (the version comes from `plugins/<name>/plugin.yml`; an existing tag is never moved).
+The update run in a book reads a plugin's version from its tag `<name>-v<version>` (e.g. `film-v0.1.0`). After merging a new version, set the tag: Actions → "Plugin-Tag setzen" → enter the plugin name, first with `dry_run` (shows tag and commit), then without (the version comes from `plugins/<name>/plugin.yml`; an existing tag is never moved).
 
 ## Checks
 

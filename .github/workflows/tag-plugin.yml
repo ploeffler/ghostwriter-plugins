@@ -4,6 +4,8 @@ name: Plugin-Tag setzen
 # (ghostwriter/ghostwriter#811: der Update-Lauf im Buch liest die Plugin-Version über diesen Tag).
 # Die Version kommt aus plugins/<name>/plugin.yml; ein vorhandener Tag wird nie verschoben.
 # Von Hand starten (Actions → „Plugin-Tag setzen“) oder per API (workflow_dispatch).
+# Teil der Release-Reihenfolge: erst mit `dry_run` prüfen, welcher Tag gesetzt
+# würde, dann ohne `dry_run` wirklich setzen (README, „Merge und Release“).
 
 on:
   workflow_dispatch:
@@ -12,6 +14,10 @@ on:
         description: Name des Plugins (Ordner unter plugins/), z. B. film
         required: true
         type: string
+      dry_run:
+        description: 'Nur zeigen, welcher Tag gesetzt würde'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -27,6 +33,7 @@ jobs:
       - name: Tag bestimmen und setzen
         env:
           PLUGIN: ${{ inputs.plugin }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -eu
           case "$PLUGIN" in
@@ -53,6 +60,10 @@ jobs:
             fi
             echo "::error::Tag $tag existiert schon auf einem anderen Stand ($existing); Tags werden nicht verschoben. Version in plugin.yml erhöhen."
             exit 1
+          fi
+          if [ "${DRY_RUN:-false}" = "true" ]; then
+            echo "Trockenlauf: Tag $tag würde auf $sha gesetzt." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

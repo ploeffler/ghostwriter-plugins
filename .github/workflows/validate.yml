@@ -13,6 +13,10 @@ on:
   push:
     branches-ignore: ['feat/**', 'fix/**', 'docs/**', 'chore/**', 'test/**', 'codex/**', 'claude/**', 'release/**', 'dependabot/**']
   pull_request:
+  # Handstart und Aufruf durch den Merge-Wächter: ein Merge mit GITHUB_TOKEN
+  # löst keinen Push-Lauf aus, deshalb stößt `merge-watch.yml` `validate` an
+  # (wie #1519 im Hauptrepository).
+  workflow_dispatch:
 
 concurrency:
   group: validate-${{ github.event.pull_request.number || github.ref }}
