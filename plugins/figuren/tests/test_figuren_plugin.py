@@ -34,6 +34,24 @@ class FigurenPluginTest(unittest.TestCase):
             self.assertTrue(any(pattern == root or pattern.startswith(root) for root in plugin['data_roots']), pattern)
 
 
+class SerienwissenTest(unittest.TestCase):
+    """Serienwissen als Wissensgrundlage (#1627): Anleitung und plugin.yml nennen die Kernquelle und den Spoilerschutz."""
+
+    def test_anleitung_nennt_kernskript_und_spoilerschutz(self):
+        text = (PLUGIN / 'ANLEITUNG.md').read_text(encoding='utf-8')
+        self.assertIn('scripts/series_knowledge.py', text)
+        self.assertIn('Spoilerschutz', text)
+        self.assertIn('Serienwissen', text)
+        self.assertIn('fremdes Sachbuch', text)
+
+    def test_plugin_meldet_die_faehigkeit(self):
+        plugin = yaml.safe_load((PLUGIN / 'plugin.yml').read_text(encoding='utf-8'))
+        self.assertIn('serienwissen', plugin['capabilities']['chat'])
+        self.assertIn('Serienwissen', plugin['description']['de'])
+        self.assertIn('series knowledge', plugin['description']['en'])
+        self.assertIn('1.9.25', (PLUGIN / 'ANLEITUNG.md').read_text(encoding='utf-8'))
+
+
 class RueckfallTest(unittest.TestCase):
     """Ohne Plugin gilt der Kern: das Plugin-Skript darf nichts aus dem Kern brauchen und der Kern nichts vom Plugin."""
     def test_skript_ohne_kernimport(self):
