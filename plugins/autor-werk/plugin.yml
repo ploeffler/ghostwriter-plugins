@@ -6,7 +6,7 @@ description:
   de: Seiten am Buchende über den Autor und seine weiteren Bücher, dazu eine Bitte um Rezension und ein Link auf Website oder Newsletter.
   en: Pages at the end of the book about the author and their other books, plus a request for a review and a link to a website or newsletter.
 version: 0.1.0
-ghostwriter: ">=1.9"
+ghostwriter: ">=1.9.29"
 kinds: [instructions, data, blocks, checks]
 capabilities:
   chat: []

@@ -6,7 +6,7 @@ description:
   de: Verzeichnisse am Buchende mit frei wählbaren Spalten und Verweisen auf die Textstellen, z. B. Pflanzenschutzmittel, Orte, Rezepte oder Stichwörter.
   en: Directories at the end of the book with configurable columns and links to the text, e.g. plant protection products, places, recipes or keywords.
 version: 0.1.0
-ghostwriter: ">=1.9"
+ghostwriter: ">=1.9.29"
 kinds: [instructions, data, blocks, checks]
 capabilities:
   chat: []
