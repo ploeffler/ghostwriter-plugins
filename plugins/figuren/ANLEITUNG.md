@@ -52,6 +52,22 @@ Das Skript liegt im Buch unter `.ghostwriter/plugins/figuren/scripts/figurenbild
    Das Bild liegt unverändert unter `characters/<id>/bilder/`, Prompt und Prüfsumme in `bilder.yml` (`schemas/figure-images.schema.json`). Originale werden nie überschrieben. `pruefen` meldet fehlende oder veränderte Dateien und gleiche Kleidung mehrerer Figuren. Ein Commit für zusammengehörige Änderungen; das Skript nennt die Commit-Nachricht.
 7. **Figuren einer Serie** kennt das Plugin-Skript nicht (es liest nur `characters` im Buch). Dafür gilt das Kernskript `scripts/figurenbild.py` des Buchs.
 
+## Stammbaum und Beziehungsnetz (ST, BN)
+
+Der **Stammbaum** zeigt Figuren über Generationen mit Eltern-Kind-, Ehe- und Geschwisterlinien. Das **Beziehungsnetz** zeigt beliebige Beziehungen als Kreis und lässt sich nach Kapitel und Zeitraum eingrenzen. Beide lesen nur `characters/` und `story/chronology.yml`; sie ändern nichts im Buch. Grundlage ist das Kernskript `scripts/family_tree.py` (GhostWriter ab 1.9.29); fehlt es, sagt das Plugin das und arbeitet nicht mit einer eigenen Kopie.
+
+```
+python stammbaum.py <buch> [--view tree|network] [--format svg|png] [--out datei]
+python stammbaum.py <buch> --view network --chapter ch-… --from 1944 --to 1945 --text
+python stammbaum.py <buch> --view network --format png --image mat-nachwort --caption "Beziehungen"
+```
+
+- **Unsichere Angaben bleiben sichtbar:** eine Beziehung mit „vermutlich“, „unsicher“ oder „angeblich“ wird gestrichelt; Figuren mit Geburt oder Tod im Status `uncertain` bzw. `reported` tragen „(unsicher)“ bzw. „(Angabe)“. Nichts wird ergänzt.
+- **Filter** kommen aus der Chronologie: `--chapter` nimmt nur Figuren mit Eintrag in diesem Kapitel, `--from`/`--to` nur Figuren im Zeitraum (Jahr oder Datum). Ohne Filter erscheinen alle Figuren.
+- **Buchabbildung:** `--format png --image mat-…` legt das PNG als Entwurfsbild in einen Vor- oder Nachsatz und gibt den Verweis `![](bild:img-…)` aus. Das ist keine Freigabe; der Autor prüft, gibt frei und setzt den Verweis selbst. Ohne Freigabe druckt es keine Auflage.
+- **Chat ohne Widget:** `--text` liefert dieselben Beziehungen als Tabelle. In der Web-App steht das Beziehungsnetz als Reiter **Beziehungen** auf der Buchseite.
+- **Figuren der Serie** zeigt das Kernskript, wenn der Buch-Branch sie kennt; das Plugin reicht nur weiter.
+
 Grafische Hilfe (Stilkarten, Variantenvergleich) zeigt der Kern (`render_view.py … figure-image`), wo der Client Widgets anzeigt; sonst gleichwertig als Text.
 
 ## Ablauf bei „Figurengespräch“

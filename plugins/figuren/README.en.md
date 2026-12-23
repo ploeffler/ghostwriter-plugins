@@ -6,6 +6,7 @@ Plugin **figuren** (ghostwriter-plugins#6): images for novel characters and conv
 
 - **Character image** (FB): project image style, prompt from character profile and style, image variants per character with prompt and checksum, targeted changes such as "clothing only", check for changed files and identical clothing.
 - **Talk to a character**: speak with a character in chat, with knowledge limited to a place in the book; insights go into the character profile only one by one and after confirmation.
+- **Family tree and relationship network** (ST, BN): characters across generations or arbitrary relationships as SVG or PNG, with uncertain details marked, filters by chapter and period, and optionally as a draft image in the front or back matter; in the web app as the **Beziehungen** tab.
 
 ## Capability levels
 
@@ -23,7 +24,7 @@ plugins:
   figuren: {}
 ```
 
-Books that already use character images (recognizable by `images/stil.yml` or `characters/*/bilder.yml`) get the plugin switched on by the update (`plugins.migrate` in the core). Commands: **Character image** (FB), **Talk to character**.
+Books that already use character images (recognizable by `images/stil.yml` or `characters/*/bilder.yml`) get the plugin switched on by the update (`plugins.migrate` in the core). Commands: **Character image** (FB), **Talk to character**, **Family tree** (ST), **Relationship network** (BN).
 
 ## Data in the book
 
@@ -37,6 +38,9 @@ python figurenbild.py <book> prompt <character> [--art portraet|szene] [--kleidu
 python figurenbild.py <book> variante <character> <image> --prompt-datei <file> [--art aenderung --eingabe bild-001]
 python figurenbild.py <book> waehlen <character> <image-id> --status idee|gewaehlt|referenz
 python figurenbild.py <book> liste [<character>] | pruefen
+python stammbaum.py <book> [--view tree|network] [--format svg|png] [--out file]
+python stammbaum.py <book> --view network --chapter ch-… --from 1944 --to 1945 --text
+python stammbaum.py <book> --view network --format png --image mat-nachwort --caption "Relationships"
 ```
 
 ## Stays in the core
