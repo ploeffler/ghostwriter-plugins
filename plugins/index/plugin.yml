@@ -1,0 +1,71 @@
+# Plugin index (Q528, ploeffler/GhostWriter#1825 und #30): Verzeichnisse am Buchende mit frei wählbaren
+# Spalten und Verweisen auf die Textstellen. Schema: schemas/plugin.schema.json im Kern, docs/PLUGINS.md.
+name: index
+title: { de: Index, en: Index }
+description:
+  de: Verzeichnisse am Buchende mit frei wählbaren Spalten und Verweisen auf die Textstellen, z. B. Pflanzenschutzmittel, Orte, Rezepte oder Stichwörter.
+  en: Directories at the end of the book with configurable columns and links to the text, e.g. plant protection products, places, recipes or keywords.
+version: 0.1.0
+ghostwriter: ">=1.9"
+kinds: [instructions, data, blocks, checks]
+capabilities:
+  chat: []
+  scripts: [check]
+  network: []
+data_levels: [book]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    verzeichnisse:
+      type: array
+      title: Verzeichnisse
+      description: Ein Eintrag je Verzeichnis am Buchende; mehrere Verzeichnisse derselben Art sind erlaubt (z. B. PSM-Index und Ortsindex).
+      items:
+        type: object
+        additionalProperties: false
+        required: [id, titel]
+        properties:
+          id: { type: string, pattern: "^[a-z][a-z0-9-]*$", title: Kennung }
+          titel: { type: string, minLength: 1, title: Titel }
+          hinweis: { type: string, title: Hinweis unter der Tabelle }
+    spalten:
+      type: array
+      title: Spalten
+      description: Spalten je Verzeichnis in der Reihenfolge der Tabelle; die Spalte „verweis“ füllt das Plugin aus den Indexstellen im Text.
+      items:
+        type: object
+        additionalProperties: false
+        required: [verzeichnis, name]
+        properties:
+          verzeichnis: { type: string, pattern: "^[a-z][a-z0-9-]*$", title: Verzeichnis }
+          name: { type: string, minLength: 1, title: Name }
+          art: { type: string, enum: [text, datum, link, verweis], title: Art }
+          breite: { type: integer, minimum: 5, maximum: 60, title: Breite in Prozent }
+    max_alter_tage:
+      type: integer
+      minimum: 1
+      maximum: 3650
+      title: Höchstalter des Stands in Tagen
+      description: Ist der Stand eines Eintrags älter, verlangt die Auflagenprüfung eine neue Prüfung (Vorgabe 365).
+blocks:
+  stelle:
+    kind: inline
+    title: { de: Indexstelle, en: Index location }
+    attributes:
+      type: object
+      required: [verzeichnis, eintrag]
+      additionalProperties: false
+      properties:
+        verzeichnis: { type: string, pattern: "^[a-z][a-z0-9-]*$" }
+        eintrag: { type: string, pattern: "^[a-z0-9][a-z0-9-]*$" }
+    render: { text: blocks/stelle.txt.py }
+hooks:
+  back_matter:
+    script: hooks/nachspann.py
+    priority: 400
+checks:
+  stand:
+    title: { de: Index prüfen, en: Check index }
+    script: checks/stand.py
+    scopes: [project, edition]

@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Satz-Hook back_matter: die Verzeichnisse als Tabellen ans Buchende (#1825, #30).
+
+Liest JSON auf stdin: {"hook": "back_matter", "output": "latex|html|docx|text", "language": "de|en"}.
+Gibt Markdown auf stdout; der Kern setzt es hinter den Inhalt (scripts/blocks.py, Hook back_matter). Das Buch kommt
+aus GW_BOOK. Eine Spalte „verweis“ füllt das Plugin aus den Indexstellen im Text (Abschnittsnummer und -titel),
+ein Datum wird als TT.MM.JJJJ gesetzt und ein zu alter Stand mit ⚠ markiert. Keine Dateiänderung.
+"""
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+import index_data as D  # noqa: E402
+
+STALE = '⚠ Stand prüfen'
+
+
+def anchor(vid, eid):
+    return f'idx-{vid}-{eid}'
+
+
+def cell(text, col, first, vid, eid, refs, base):
+    art = col['art'] if col['art'] in D.ARTS else 'text'
+    if art == 'verweis':
+        places = refs.get((vid, eid)) or []
+        return ', '.join(f'{num} {title}'.strip() for num, title in places) or '–'
+    value = str(text or '').strip()
+    if art == 'datum':
+        shown = D.german_date(value)
+    elif art == 'link':
+        label = value or eid
+        shown = f'[{label}]({value})' if value.startswith(('http://', 'https://')) else label
+    else:
+        shown = value
+    if first and shown:
+        return f'[{shown}]{{#{anchor(vid, eid)}}}'
+    return shown or '–'
+
+
+def table(base, verzeichnis, refs):
+    vid = verzeichnis['id']
+    cols = D.spalten(base, vid)
+    if not cols:
+        return None
+    data = D.directory(base, vid)
+    age_limit, today = D.max_alter(base), None
+    widths = '|'.join('-' * max(3, int((c['breite'] or 100 / max(1, len(cols))) / 4)) for c in cols)
+    lines = [f"# {verzeichnis['titel']} {{.unnumbered .index}}", '',
+             '| ' + ' | '.join(c['name'] for c in cols) + ' |', '|' + widths + '|']
+    for e in sorted(data['eintraege'], key=lambda x: D.german_key(x['titel'])):
+        cells = []
+        for i, c in enumerate(cols):
+            value = e['werte'].get(c['name'], '')
+            if c['art'] == 'datum' and value and (D.date_age(value, today) or 0) > age_limit:
+                value = f'{value} {STALE}'
+            cells.append(cell(value, c, i == 0, vid, e['id'], refs, base))
+        lines.append('| ' + ' | '.join(cells) + ' |')
+    if verzeichnis.get('hinweis'):
+        lines += ['', verzeichnis['hinweis']]
+    return '\n'.join(lines)
+
+
+def main():
+    payload = json.load(sys.stdin) if not sys.stdin.isatty() else {}
+    base = D.book_base()
+    refs = D.references(base)
+    parts = [table(base, v, refs) for v in D.verzeichnisse(base)]
+    parts = [p for p in parts if p]
+    if not parts:
+        print('')
+        return 0
+    print('\n\n'.join(parts))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
