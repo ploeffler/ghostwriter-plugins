@@ -72,6 +72,15 @@ class TableTest(unittest.TestCase):
         self.assertIn('#idx-psm-azadirachtin', rows[1])
         self.assertIn('#idx-psm-neem', rows[2])
 
+    def test_column_widths_reach_the_typesetter(self):
+        """Pandoc achtet die Breiten nur, wenn die Trennzeile länger als die Satzbreite ist (#30)."""
+        base = book(self, [AZADIRACHTIN])
+        out = run(base, 'hooks/nachspann.py', {'part': 'psm'})
+        line = next(l for l in out.splitlines() if l.startswith('|-'))
+        shares = [len(part) for part in line.strip('|').split('|')]
+        self.assertGreater(len(line), 72, 'Trennzeile muss länger als die Vorgabe von pandoc sein')
+        self.assertEqual(shares, [45, 30, 45], 'Verhältnis 30:20:30 aus der Buchkonfiguration')
+
     def test_stale_state_is_marked(self):
         base = book(self, [AZADIRACHTIN, NEEM])
         out = run(base, 'hooks/nachspann.py', {'hook': 'back_matter', 'output': 'text', 'language': 'de'})

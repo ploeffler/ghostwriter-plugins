@@ -23,7 +23,7 @@ plugins:
 ```
 
 - **Verzeichnisse:** mehrere sind erlaubt, auch mehrere derselben Art (etwa PSM-Index und Ortsverzeichnis). `id` ist die Kennung im Datenordner, `titel` die Überschrift im Buch.
-- **Spalten:** in der Reihenfolge der Tabelle; `name` ist zugleich der Schlüssel in den Daten. `art`: `text` (wie geschrieben), `datum` (TT.MM.JJJJ im Buch), `link` (URL wird zum Verweis), `verweis` (füllt das Plugin aus den Indexstellen im Text). `breite` in Prozent, Vorgabe gleichmäßig.
+- **Spalten:** in der Reihenfolge der Tabelle; `name` ist zugleich der Schlüssel in den Daten. `art`: `text` (wie geschrieben), `datum` (TT.MM.JJJJ im Buch), `link` (URL wird zum Verweis), `verweis` (füllt das Plugin aus den Indexstellen im Text). `breite` in Prozent, Vorgabe gleichmäßig; das Verhältnis gilt in PDF, EPUB und DOCX. Sehr lange Einzelwörter ohne Trennstelle können in schmalen Spalten über den Rand laufen — dann hilft eine breitere Spalte.
 - **max_alter_tage:** älterer Stand eines Eintrags verlangt vor der Auflage eine neue Prüfung (Vorgabe 365).
 
 Die Web-App zeigt die Listen als Tabelle (Zeile hinzufügen, entfernen, verschieben).

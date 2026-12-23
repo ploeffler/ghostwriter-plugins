@@ -38,6 +38,19 @@ def cell(text, col, first, vid, eid, refs, base):
     return shown or '–'
 
 
+def widths_row(cols):
+    """Trennzeile der Tabelle aus den Spaltenbreiten in Prozent (#30).
+
+    Pandoc übernimmt die Spaltenbreiten nur, wenn die Trennzeile länger ist als die Satzbreite (--columns, 72).
+    Deshalb summiert sie sich auf 120 Zeichen und verteilt sie im Verhältnis der Breiten; ohne Breite gleich.
+    """
+    shares = [c['breite'] if isinstance(c.get('breite'), int) and c['breite'] > 0 else 0 for c in cols]
+    if not any(shares):
+        shares = [1] * len(cols)
+    total = sum(shares)
+    return '|'.join('-' * max(3, round(120 * share / total)) for share in shares)
+
+
 def table(base, verzeichnis, refs):
     vid = verzeichnis['id']
     cols = D.spalten(base, vid)
@@ -45,7 +58,7 @@ def table(base, verzeichnis, refs):
         return None
     data = D.directory(base, vid)
     age_limit, today = D.max_alter(base), None
-    widths = '|'.join('-' * max(3, int((c['breite'] or 100 / max(1, len(cols))) / 4)) for c in cols)
+    widths = widths_row(cols)
     lines = [f"# {verzeichnis['titel']} {{.unnumbered .index}}", '',
              '| ' + ' | '.join(c['name'] for c in cols) + ' |', '|' + widths + '|']
     for e in sorted(data['eintraege'], key=lambda x: D.german_key(x['titel'])):
