@@ -198,5 +198,27 @@ class SammelbandTest(unittest.TestCase):
         self.assertEqual(sammelband.problems(empty), ([], []))
 
 
+class PluginAngabenTest(unittest.TestCase):
+    """plugin.yml muss die Bibliotheksebene anmelden und eine Mindestversion nennen, die das Feld `level` kennt.
+
+    Das Feld `level` kam mit v1.9.29 in `schemas/plugin.schema.json`; eine ältere Ausgabe lehnt die
+    plugin.yml ab (additionalProperties: false). Steht hier eine zu niedrige Mindestversion, hält der
+    Kern das Plugin für lauffähig und bricht erst beim Prüfen der Datei."""
+
+    def setUp(self):
+        self.angaben = yaml.safe_load((PLUGIN / 'plugin.yml').read_text(encoding='utf-8'))
+
+    def test_bibliotheksebene_angemeldet(self):
+        self.assertEqual(self.angaben['level'], 'library')
+        self.assertEqual(self.angaben['data_levels'], ['library'])
+
+    def test_mindestversion_kennt_die_bibliotheksebene(self):
+        self.assertEqual(self.angaben['ghostwriter'], '>=1.9.29')
+
+    def test_pruefung_ist_angemeldet(self):
+        self.assertIn('verweise', self.angaben['checks'])
+        self.assertTrue((PLUGIN / self.angaben['checks']['verweise']['script']).is_file())
+
+
 if __name__ == '__main__':
     unittest.main()
