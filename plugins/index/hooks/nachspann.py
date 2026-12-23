@@ -3,7 +3,8 @@
 
 Liest JSON auf stdin: {"hook": "back_matter", "output": "latex|html|docx|text", "language": "de|en"}.
 Gibt Markdown auf stdout; der Kern setzt es hinter den Inhalt (scripts/blocks.py, Hook back_matter). Das Buch kommt
-aus GW_BOOK. Eine Spalte „verweis“ füllt das Plugin aus den Indexstellen im Text (Abschnittsnummer und -titel),
+aus GW_BOOK. Eine Spalte „verweis“ füllt das Plugin aus den Indexstellen im Text (Abschnittsnummer, mit
+`verweise: titel` auch der Titel),
 ein Datum wird als TT.MM.JJJJ gesetzt und ein zu alter Stand mit ⚠ markiert. Keine Dateiänderung.
 """
 import json
@@ -20,11 +21,18 @@ def anchor(vid, eid):
     return f'idx-{vid}-{eid}'
 
 
-def cell(text, col, first, vid, eid, refs, base):
+def place(number, title, lang):
+    """Fundstelle: Nummer allein oder mit Titel; Titel allein, wenn der Teil keine Nummer hat."""
+    if lang == 'titel' or not number:
+        return f'{number} {title}'.strip()
+    return number
+
+
+def cell(text, col, first, vid, eid, refs, base, lang='nummer'):
     art = col['art'] if col['art'] in D.ARTS else 'text'
     if art == 'verweis':
         places = refs.get((vid, eid)) or []
-        return ', '.join(f'{num} {title}'.strip() for num, title in places) or '–'
+        return ', '.join(place(num, title, lang) for num, title in places) or '–'
     value = str(text or '').strip()
     if art == 'datum':
         shown = D.german_date(value)
@@ -67,7 +75,7 @@ def table(base, verzeichnis, refs):
             value = e['werte'].get(c['name'], '')
             if c['art'] == 'datum' and value and (D.date_age(value, today) or 0) > age_limit:
                 value = f'{value} {STALE}'
-            cells.append(cell(value, c, i == 0, vid, e['id'], refs, base))
+            cells.append(cell(value, c, i == 0, vid, e['id'], refs, base, verzeichnis.get('verweise', 'nummer')))
         lines.append('| ' + ' | '.join(cells) + ' |')
     if verzeichnis.get('hinweis'):
         lines += ['', verzeichnis['hinweis']]

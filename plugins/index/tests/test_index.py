@@ -64,8 +64,8 @@ class TableTest(unittest.TestCase):
         self.assertIn('| Wirkstoff | Stand | Abschnitt |', out)
         self.assertIn('[Azadirachtin]{#idx-psm-azadirachtin}', out)
         self.assertIn('01.12.2026', out)
-        self.assertIn('1.1 Kartoffeln', out)
-        self.assertIn('1.2 Obst', out)
+        self.assertIn('01.12.2026 | 1.1 |', out)
+        self.assertIn('| 1.2 |', out)
         self.assertIn('Registerstand: BAES.', out)
         rows = [line for line in out.splitlines() if line.startswith('| [')]
         self.assertIn('#idx-psm-apfelwickler', rows[0], 'DIN 5007-1: Ä wie A, also vor Azadirachtin')
@@ -80,6 +80,14 @@ class TableTest(unittest.TestCase):
         shares = [len(part) for part in line.strip('|').split('|')]
         self.assertGreater(len(line), 72, 'Trennzeile muss länger als die Vorgabe von pandoc sein')
         self.assertEqual(shares, [45, 30, 45], 'Verhältnis 30:20:30 aus der Buchkonfiguration')
+
+    def test_references_can_show_the_title(self):
+        """Vorgabe ist die kurze Nummer; `verweise: titel` nennt zusätzlich den Abschnittstitel."""
+        cfg = yaml.safe_load(yaml.safe_dump(CONFIG, allow_unicode=True))
+        cfg['plugins']['index']['verzeichnisse'][0]['verweise'] = 'titel'
+        base = book(self, [AZADIRACHTIN], config=cfg)
+        out = run(base, 'hooks/nachspann.py', {'part': 'psm'})
+        self.assertIn('1.1 Kartoffeln', out)
 
     def test_stale_state_is_marked(self):
         base = book(self, [AZADIRACHTIN, NEEM])
