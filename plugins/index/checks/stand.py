@@ -15,23 +15,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import index_data as D  # noqa: E402
 
 
-LONG_WORD = 20
-
-
-def long_words(entries, col):
-    """Hinweis auf Zellwerte mit sehr langem Wort: im PDF bricht TeX sie nicht um (GhostWriter#1864)."""
-    if col['art'] not in ('text', 'link'):
-        return []
-    seen = set()
-    for entry in entries:
-        for word in str((entry.get('werte') or {}).get(col['name']) or '').split():
-            if len(word) < LONG_WORD or word in seen:
-                continue
-            seen.add(word)
-            yield (f'Spalte „{col["name"]}“: „{word}“ ist {len(word)} Zeichen lang; im PDF bricht ein so langes '
-                   f'Wort nicht um und ragt über den Rand. Spalte breiter machen oder im Eintrag kürzen')
-
-
 def problems(base, scope):
     errors, hints = [], []
     configured = {v['id'] for v in D.verzeichnisse(base)}
@@ -59,8 +42,6 @@ def problems(base, scope):
         for col in D.spalten(base, vid):
             if col['art'] not in D.ARTS:
                 errors.append(f'Verzeichnis „{vid}“: Spalte „{col["name"]}“ hat die unbekannte Art „{col["art"]}“ (möglich: {", ".join(D.ARTS)})')
-            for line in long_words(D.directory(base, vid)['eintraege'], col):
-                hints.append(line)
     for col in D.settings(base).get('spalten') or []:
         if isinstance(col, dict) and str(col.get('verzeichnis') or '') not in configured:
             errors.append(f'Spalte „{col.get("name")}“ gehört zum Verzeichnis „{col.get("verzeichnis")}“, das nicht eingetragen ist')
