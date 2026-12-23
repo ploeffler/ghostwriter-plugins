@@ -172,6 +172,20 @@ class CheckTest(unittest.TestCase):
         self.assertTrue(any('vor Druck neu prüfen' in h for h in self.check(base)['hints']))
         self.assertTrue(any('vor Druck neu prüfen' in e for e in self.check(base, 'edition')['errors']))
 
+    def test_long_word_in_a_cell_is_a_hint(self):
+        lang = {'id': 'lang', 'titel': 'Lang', 'werte': {'Wirkstoff': 'Didecyldimethylammoniumchlorid', 'Stand': '2026-12-01'}}
+        hints = self.check(book(self, [AZADIRACHTIN, lang]))['hints']
+        self.assertTrue(any('„Didecyldimethylammoniumchlorid“ ist 30 Zeichen lang' in h for h in hints), hints)
+        self.assertFalse(any('„Azadirachtin“' in h and 'Zeichen lang' in h for h in hints), hints)
+
+    def test_long_word_hint_only_for_text_columns(self):
+        lang = {'id': 'lang', 'titel': 'Lang', 'werte': {'Wirkstoff': 'Kurz', 'Stand': '2026-12-01'}}
+        cfg = json.loads(json.dumps(CONFIG))
+        cfg['plugins']['index']['spalten'].append({'verzeichnis': 'psm', 'name': 'Notiz', 'art': 'datum', 'breite': 20})
+        base = book(self, [AZADIRACHTIN, dict(lang, werte={'Wirkstoff': 'Kurz', 'Stand': '2026-12-01', 'Notiz': 'Didecyldimethylammoniumchlorid'})],
+                    config=cfg)
+        self.assertFalse(any('Didecyldimethylammoniumchlorid' in h and 'Zeichen lang' in h for h in self.check(base)['hints']))
+
     def test_duplicate_entry_and_unknown_kind(self):
         base = book(self, [AZADIRACHTIN, dict(AZADIRACHTIN)])
         errors = self.check(base)['errors']
