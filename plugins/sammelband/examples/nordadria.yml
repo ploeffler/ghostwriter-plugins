@@ -1,0 +1,13 @@
+# Beispiel: Sammelband aus zwei Büchern einer Bibliothek (#1579).
+# Ablage im Standard-Branch der Bibliothek: plugins/sammelband/nordadria.yml
+title: Nordadria
+subtitle: Golf von Venedig bis Kvarner
+isbn: ""
+source: latest
+parts:
+  - book: buch/adria
+    chapter: ch-01-revier-im-ueberblick
+    sections: [sec-01-01-gebrauch, sec-01-02-bora]
+  - book: buch/italiens-ostkueste
+    chapter: ch-05-golf-von-venedig
+    title: Golf von Venedig bis Chioggia

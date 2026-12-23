@@ -1,0 +1,23 @@
+# Plugin sammelband (Q524, #1579), Stufe 1: Verweise, Auflösung beim Lesen, Prüfung kaputter Verweise.
+# Stufe 2: Einschalten in den Bibliothek-Einstellungen, Ansicht im Bücherregal, Bau der Auflage.
+# Schema: schemas/plugin.schema.json im Kern.
+name: sammelband
+title: { de: Sammelband, en: Collection }
+description:
+  de: Sammelbände aus Kapiteln und Abschnitten mehrerer Bücher der Bibliothek zusammenstellen; Verweise werden beim Lesen aufgelöst, nie kopiert.
+  en: Compose collections from chapters and sections of several library books; references are resolved on reading, never copied.
+version: 0.1.0
+ghostwriter: ">=1.9.28"
+level: library
+kinds: [instructions, data, checks]
+capabilities:
+  chat: [sammelband, verweise]
+  scripts: [list, resolve, check]
+commands:
+  - { de: Sammelband, en: Collection, short: SB }
+data_levels: [library]
+checks:
+  verweise:
+    title: { de: Sammelband-Verweise prüfen, en: Check collection references }
+    script: checks/verweise.py
+    scopes: [project, edition]
