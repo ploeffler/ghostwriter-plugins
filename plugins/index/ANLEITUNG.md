@@ -83,6 +83,6 @@ Die Buch-Website zeigt den Nachspann derzeit nicht; das ist ein eigener Auftrag 
 `checks/stand.py`, Umfang `project` und `edition`:
 
 - **Fehler:** Indexstelle ohne Eintrag, Verzeichnis ohne Daten, doppelte Eintrags-ID, unbekannte Spaltenart, Spalte zu einem nicht eingetragenen Verzeichnis.
-- **Hinweis:** Eintrag ohne Stelle im Text; zu alter Stand (im Umfang `edition` ein Fehler und damit eine Sperre für die Auflage).
+- **Hinweis:** Eintrag ohne Stelle im Text; zu alter Stand (im Umfang `edition` ein Fehler und damit eine Sperre für die Auflage); ein Wort mit 20 oder mehr Zeichen in einer Textspalte — so ein Wort bricht im PDF nicht um und ragt über den Rand (GhostWriter#1864), dann Spalte breiter machen oder im Eintrag kürzen.
 
 Kein Netz, keine Schlüssel: das Plugin liest nur das Buch.
