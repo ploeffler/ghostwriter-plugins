@@ -29,6 +29,12 @@ settings:
           id: { type: string, pattern: "^[a-z][a-z0-9-]*$", title: Kennung }
           titel: { type: string, minLength: 1, title: Titel }
           hinweis: { type: string, title: Hinweis unter der Tabelle }
+          verweise:
+            type: string
+            enum: [nummer, titel]
+            default: nummer
+            title: Verweise als
+            description: "`nummer` (Vorgabe) setzt nur die Abschnittsnummer, `titel` zusätzlich den Abschnittstitel." 
     spalten:
       type: array
       title: Spalten

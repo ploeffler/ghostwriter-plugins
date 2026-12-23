@@ -12,7 +12,7 @@ Herkunft: ploeffler/GhostWriter#1825 (Anlass: PSM-Index im Gemüse-Ratgeber) und
 plugins:
   index:
     verzeichnisse:
-      - { id: psm, titel: PSM-Index, hinweis: "Registerstand: BAES, vor Druck neu prüfen." }
+      - { id: psm, titel: PSM-Index, hinweis: "Registerstand: BAES, vor Druck neu prüfen.", verweise: nummer }
       - { id: orte, titel: Ortsverzeichnis }
     spalten:
       - { verzeichnis: psm, name: Wirkstoff, art: text, breite: 24 }
@@ -22,7 +22,7 @@ plugins:
     max_alter_tage: 365
 ```
 
-- **Verzeichnisse:** mehrere sind erlaubt, auch mehrere derselben Art (etwa PSM-Index und Ortsverzeichnis). `id` ist die Kennung im Datenordner, `titel` die Überschrift im Buch.
+- **Verzeichnisse:** mehrere sind erlaubt, auch mehrere derselben Art (etwa PSM-Index und Ortsverzeichnis). `id` ist die Kennung im Datenordner, `titel` die Überschrift im Buch. `verweise: nummer` (Vorgabe) setzt in die Verweis-Spalte nur die Abschnittsnummer („1.4“), `verweise: titel` zusätzlich den Abschnittstitel; in einem schmalen Nachspann ist die kurze Form besser lesbar.
 - **Spalten:** in der Reihenfolge der Tabelle; `name` ist zugleich der Schlüssel in den Daten. `art`: `text` (wie geschrieben), `datum` (TT.MM.JJJJ im Buch), `link` (URL wird zum Verweis), `verweis` (füllt das Plugin aus den Indexstellen im Text). `breite` in Prozent, Vorgabe gleichmäßig; das Verhältnis gilt in PDF, EPUB und DOCX. Sehr lange Einzelwörter ohne Trennstelle können in schmalen Spalten über den Rand laufen — dann hilft eine breitere Spalte.
 - **max_alter_tage:** älterer Stand eines Eintrags verlangt vor der Auflage eine neue Prüfung (Vorgabe 365).
 

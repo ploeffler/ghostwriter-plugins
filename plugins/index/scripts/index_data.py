@@ -46,7 +46,9 @@ def verzeichnisse(base):
     out = []
     for v in settings(base).get('verzeichnisse') or []:
         if isinstance(v, dict) and v.get('id'):
-            out.append({'id': str(v['id']), 'titel': str(v.get('titel') or v['id']), 'hinweis': str(v.get('hinweis') or '')})
+            art = str(v.get('verweise') or 'nummer')
+            out.append({'id': str(v['id']), 'titel': str(v.get('titel') or v['id']), 'hinweis': str(v.get('hinweis') or ''),
+                        'verweise': art if art in ('nummer', 'titel') else 'nummer'})
     return out
 
 
