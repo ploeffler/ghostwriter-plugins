@@ -56,8 +56,11 @@ structure:
 
 Kürzer mit dem Kern: `python scripts/matter.py <buch> add plugin --plugin autor-werk --part link --title "Website und Newsletter"`.
 Der Titel aus dem Eintrag ist die Überschrift im Buch; ohne ihn nimmt das Plugin seinen eigenen Titel. **Ohne**
-angemeldete Teile setzt der Kern die eingeschalteten Teile als einen Text hinter den Inhalt (Verhalten bis v1.9.28);
-die freie Stelle in der Nachspann-Liste braucht den Kern ab v1.9.29 (ploeffler/GhostWriter#1825).
+Eintrag ruft der Kern das Plugin nicht auf: Ein Teil erscheint nur, wenn er in `structure.back_matter` steht
+(ploeffler/GhostWriter#1825). `teile` schaltet einen angemeldeten Teil ab, ohne den Eintrag zu löschen.
+
+Vorschau ohne Satz: `echo '{}' | GW_BOOK=<buch> python3 .ghostwriter/plugins/autor-werk/hooks/nachspann.py` gibt alle
+eingeschalteten Teile aus.
 
 ## Prüfung
 
@@ -66,7 +69,8 @@ die freie Stelle in der Nachspann-Liste braucht den Kern ab v1.9.29 (ploeffler/G
 - **Fehler:** unbekannter oder doppelter Teil im Nachspann; Buch ohne Titel oder doppelt genannt; Link ohne
   `http(s)://`; Erscheinungsjahr in der Zukunft (unveröffentlichte Titel); Band der eigenen Reihe, deren Bände schon
   unter „Ebenfalls in dieser Reihe“ stehen; eingetragenes Autorenbild fehlt; fehlende `link_url`; QR-Code gewünscht, aber die Adresse länger als 213 Byte.
-- **Hinweis:** „Über den Autor“ oder „Weitere Bücher“ bleibt leer.
+- **Hinweis:** „Über den Autor“ oder „Weitere Bücher“ bleibt leer — im Umfang `edition` ein Fehler, denn eine
+  angemeldete Seite soll im gedruckten Buch nicht stillschweigend fehlen. Abgeschaltete Teile (`teile`) melden nichts.
 
 Die Reihen finden sich nur in einer Bibliothek (`series/<ser-id>/series.yml`); in einem Buchordner prüft das Plugin
 diesen Punkt nicht. Dort gilt die Regel weiter: Bände der eigenen Reihe gehören nicht in „Weitere Bücher“.
