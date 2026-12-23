@@ -23,7 +23,7 @@ plugins:
 ```
 
 - **Verzeichnisse:** mehrere sind erlaubt, auch mehrere derselben Art (etwa PSM-Index und Ortsverzeichnis). `id` ist die Kennung im Datenordner, `titel` die Überschrift im Buch. `verweise: nummer` (Vorgabe) setzt in die Verweis-Spalte nur die Abschnittsnummer („1.4“), `verweise: titel` zusätzlich den Abschnittstitel; in einem schmalen Nachspann ist die kurze Form besser lesbar.
-- **Spalten:** in der Reihenfolge der Tabelle; `name` ist zugleich der Schlüssel in den Daten. `art`: `text` (wie geschrieben), `datum` (TT.MM.JJJJ im Buch), `link` (URL wird zum Verweis), `verweis` (füllt das Plugin aus den Indexstellen im Text). `breite` in Prozent, Vorgabe gleichmäßig; das Verhältnis gilt in PDF, EPUB und DOCX. Sehr lange Einzelwörter ohne Trennstelle können in schmalen Spalten über den Rand laufen — dann hilft eine breitere Spalte.
+- **Spalten:** in der Reihenfolge der Tabelle; `name` ist zugleich der Schlüssel in den Daten. `art`: `text` (wie geschrieben), `datum` (TT.MM.JJJJ im Buch), `link` (URL wird zum Verweis), `verweis` (füllt das Plugin aus den Indexstellen im Text). `breite` in Prozent, Vorgabe gleichmäßig; das Verhältnis gilt in PDF, EPUB und DOCX. Sehr lange Einzelwörter bricht der Satz in der Zelle um (GhostWriter#1864, Programm ab v1.9.29); in sehr schmalen Spalten bleibt eine breitere Spalte trotzdem die bessere Wahl.
 - **max_alter_tage:** älterer Stand eines Eintrags verlangt vor der Auflage eine neue Prüfung (Vorgabe 365).
 
 Die Web-App zeigt die Listen als Tabelle (Zeile hinzufügen, entfernen, verschieben).
@@ -83,6 +83,6 @@ Die Buch-Website zeigt den Nachspann derzeit nicht; das ist ein eigener Auftrag 
 `checks/stand.py`, Umfang `project` und `edition`:
 
 - **Fehler:** Indexstelle ohne Eintrag, Verzeichnis ohne Daten, doppelte Eintrags-ID, unbekannte Spaltenart, Spalte zu einem nicht eingetragenen Verzeichnis.
-- **Hinweis:** Eintrag ohne Stelle im Text; zu alter Stand (im Umfang `edition` ein Fehler und damit eine Sperre für die Auflage); ein Wort mit 20 oder mehr Zeichen in einer Textspalte — so ein Wort bricht im PDF nicht um und ragt über den Rand (GhostWriter#1864), dann Spalte breiter machen oder im Eintrag kürzen.
+- **Hinweis:** Eintrag ohne Stelle im Text; zu alter Stand (im Umfang `edition` ein Fehler und damit eine Sperre für die Auflage).
 
 Kein Netz, keine Schlüssel: das Plugin liest nur das Buch.
