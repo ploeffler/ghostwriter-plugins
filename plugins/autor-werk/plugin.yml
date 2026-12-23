@@ -1,0 +1,87 @@
+# Plugin autor-werk (Q529, ploeffler/ghostwriter-plugins#28): Über den Autor, weitere Bücher, Bitte um eine
+# Rezension und Link ans Buchende. Format: schemas/plugin.schema.json im Kern, docs/PLUGINS.md.
+name: autor-werk
+title: { de: Autor und Werk, en: Author and works }
+description:
+  de: Seiten am Buchende über den Autor und seine weiteren Bücher, dazu eine Bitte um Rezension und ein Link auf Website oder Newsletter.
+  en: Pages at the end of the book about the author and their other books, plus a request for a review and a link to a website or newsletter.
+version: 0.1.0
+ghostwriter: ">=1.9"
+kinds: [instructions, data, blocks, checks]
+capabilities:
+  chat: []
+  scripts: [check]
+  network: []
+data_levels: [book]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    teile:
+      type: array
+      title: Teile
+      description: Welche Teile im Buch erscheinen; ohne Eintrag alle vier. Ein leerer Eintrag schaltet alles ab.
+      items: { type: string, enum: [ueber-den-autor, weitere-buecher, rezension, link] }
+    autor_text:
+      type: string
+      title: Über den Autor
+      description: Eigener, längerer Text (Markdown); ohne Eintrag gilt der Autorentext aus cover/rueckseite.md.
+    autor_bild:
+      type: string
+      title: Autorenbild
+      description: Pfad im Buch, z. B. cover/autor.jpg; ohne Eintrag das Autorenbild aus den Umschlag-Einstellungen (cover.author_image).
+    autor_bild_breite:
+      type: integer
+      minimum: 10
+      maximum: 100
+      title: Breite des Autorenbilds in Prozent
+      description: Anteil der Satzbreite (Vorgabe 40).
+    buecher:
+      type: array
+      title: Weitere Bücher
+      description: Nur hier eingetragene Titel erscheinen; das Plugin liest keine anderen Quellen. Bände der eigenen Reihe gehören nicht hierher („Ebenfalls in dieser Reihe“ setzt der Kern).
+      items:
+        type: object
+        additionalProperties: false
+        required: [titel]
+        properties:
+          titel: { type: string, minLength: 1, title: Titel }
+          untertitel: { type: string, title: Untertitel }
+          reihe: { type: string, title: Reihe }
+          band: { type: integer, minimum: 1, title: Band }
+          jahr: { type: integer, minimum: 1500, title: Jahr }
+          verlag: { type: string, title: Verlag }
+          link: { type: string, pattern: "^https?://", title: Link }
+    rezension_text:
+      type: string
+      title: Bitte um Rezension
+      description: Eigener Text; ohne Eintrag ein kurzer Vorgabetext.
+    link_text:
+      type: string
+      title: Beschriftung des Links
+      description: Z. B. Website oder Newsletter (Vorgabe Website).
+    link_url:
+      type: string
+      pattern: "^https?://"
+      title: Adresse
+      description: Website oder Newsletter, mit https://.
+    link_qr:
+      type: string
+      enum: [aus, an]
+      title: QR-Code
+      description: "„an“ setzt neben den Link einen QR-Code, ohne Netzzugriff erzeugt (Vorgabe aus)."
+    link_qr_breite:
+      type: number
+      minimum: 1
+      maximum: 10
+      title: Breite des QR-Codes in Zentimetern
+      description: Kantenlänge im Druck (Vorgabe 2,5).
+hooks:
+  back_matter:
+    script: hooks/nachspann.py
+    priority: 410
+checks:
+  teile:
+    title: { de: Autor und Werk prüfen, en: Check author pages }
+    script: checks/teile.py
+    scopes: [project, edition]
