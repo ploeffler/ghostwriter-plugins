@@ -2,17 +2,19 @@
 name: figuren
 title: { de: Figuren, en: Characters }
 description:
-  de: Bilder für Romanfiguren gestalten (Bildstil, Prompt aus Profil und Stil, Varianten je Figur) und im Chat mit einer Figur sprechen, auf Wunsch mit dem Serienwissen der Reihe
-  en: Design images for novel characters (image style, prompt from profile and style, variants per character) and talk to a character in chat, optionally with the series knowledge of the series
-version: 0.2.0
-ghostwriter: ">=1.8"
+  de: Bilder für Romanfiguren gestalten (Bildstil, Prompt aus Profil und Stil, Varianten je Figur), im Chat mit einer Figur sprechen, auf Wunsch mit dem Serienwissen der Reihe, und Stammbaum und Beziehungsnetz als SVG, PNG und Buchabbildung zeichnen
+  en: Design images for novel characters (image style, prompt from profile and style, variants per character), talk to a character in chat, optionally with the series knowledge of the series, and draw family tree and relationship network as SVG, PNG and book figure
+version: 0.3.0
+ghostwriter: ">=1.9.27"
 kinds: [instructions, data]
 capabilities:
-  chat: [figurenbild, figurengespraech, serienwissen]
-  scripts: [stil, prompt, variante, waehlen, liste, pruefen]
+  chat: [figurenbild, figurengespraech, serienwissen, stammbaum, beziehungsnetz]
+  scripts: [stil, prompt, variante, waehlen, liste, pruefen, stammbaum, netz, abbildung]
 commands:
   - { de: Figurenbild, en: Character image, short: FB }
   - { de: Figurengespräch, en: Talk to character }
+  - { de: Stammbaum, en: Family tree, short: ST }
+  - { de: Beziehungsnetz, en: Relationship network, short: BN }
 replaces: [figuren]
 data_roots: [images/stil.yml, characters/]
 secrets: []
