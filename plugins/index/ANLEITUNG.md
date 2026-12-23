@@ -58,7 +58,23 @@ Der Inhalt der Klammer ist der sichtbare Text; fehlt er, nimmt das Plugin den `t
 
 ## Im Buch
 
-Der Satz-Hook `back_matter` setzt die Tabellen hinter den Inhalt, je Verzeichnis eine Überschrift mit Klasse `index`. Einzelne Spalten werden erst mit dem Kern-Nachspann (ploeffler/GhostWriter#1825) an eine gewählte Stelle im Nachspann gesetzt; bis dahin stehen die Tabellen am Ende.
+Jedes Verzeichnis kommt als **Teil des Nachspanns** ins Buch; die Stelle bestimmt der Autor, nicht das Plugin. Der Eintrag steht in `structure.back_matter` und braucht keine Datei unter `matter/`:
+
+```yaml
+structure:
+  back_matter:
+  - id: mat-psm
+    kind: plugin
+    plugin: index
+    part: psm              # die Kennung des Verzeichnisses aus plugins.index.verzeichnisse
+    title: PSM-Index
+```
+
+Anlegen: `python scripts/matter.py <buch> add plugin --plugin index --part psm --title "PSM-Index"`. Mehrere Verzeichnisse sind mehrere Einträge; ein Verzeichnis ohne Eintrag erscheint nicht im Buch.
+
+Der Satz-Hook `back_matter` bekommt `part` und setzt nur dieses Verzeichnis, mit Überschrift und Klasse `index`. Teile brauchen weder Abschluss noch Freigabe; ein Fehler im Hook wird zum Hinweis und sperrt die Auflage nicht.
+
+Ist das Plugin eingeschaltet, aber kein Teil eingetragen, ruft der Kern den Hook ohne `part` auf; dann bleiben alle Tabellen wie bisher am Ende des Buchs.
 
 Die Buch-Website zeigt den Nachspann derzeit nicht; das ist ein eigener Auftrag im Kern und hier nicht enthalten.
 

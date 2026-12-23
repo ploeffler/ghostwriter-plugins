@@ -1,0 +1,44 @@
+# Plugin bildnachweis (Q530, ploeffler/ghostwriter-plugins#29): Urheber der Bilder und Abbildungsverzeichnis
+# im Nachspann. Teile im Nachspann über den Hook back_matter (Kern ploeffler/GhostWriter#1825).
+# Schema: schemas/plugin.schema.json im Kern, docs/PLUGINS.md.
+name: bildnachweis
+title: { de: Bildnachweis, en: Image credits }
+description:
+  de: Urheber und Quellen der verwendeten Bilder am Buchende nennen, wahlweise mit Abbildungsverzeichnis.
+  en: Name the creators and sources of the images used at the end of the book, optionally with a list of figures.
+version: 0.1.0
+ghostwriter: ">=1.9"
+kinds: [instructions, blocks, checks]
+capabilities:
+  chat: []
+  scripts: [check]
+  network: []
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    hinweis:
+      type: string
+      title: Hinweis
+      description: Ein Satz unter dem Bildnachweis und dem Abbildungsverzeichnis, z. B. „Alle Rechte bei den genannten Urhebern.“
+    fundstelle:
+      type: boolean
+      title: Fundstelle anzeigen
+      description: Abschnittsnummer und -titel hinter jedem Bild (Vorgabe an).
+    ohne_credit:
+      type: string
+      enum: [zeigen, auslassen]
+      title: Bilder ohne Bildnachweis
+      description: Bilder ohne credit im Bildnachweis zeigen (eigene Bilder als „Eigenes Bild“) oder auslassen (Vorgabe zeigen).
+hooks:
+  before_typesetting:
+    script: hooks/bildanker.py
+    priority: 500
+  back_matter:
+    script: hooks/nachspann.py
+    priority: 410
+checks:
+  nachweis:
+    title: { de: Bildnachweis prüfen, en: Check image credits }
+    script: checks/nachweis.py
+    scopes: [project, edition]
