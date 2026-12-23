@@ -65,7 +65,8 @@ def main():
     payload = json.load(sys.stdin) if not sys.stdin.isatty() else {}
     base = D.book_base()
     refs = D.references(base)
-    parts = [table(base, v, refs) for v in D.verzeichnisse(base)]
+    wanted = str(payload.get('part') or '')   # Kern setzt den Teil an seine Stelle (#1825); ohne part alle Verzeichnisse
+    parts = [table(base, v, refs) for v in D.verzeichnisse(base) if not wanted or v['id'] == wanted]
     parts = [p for p in parts if p]
     if not parts:
         print('')

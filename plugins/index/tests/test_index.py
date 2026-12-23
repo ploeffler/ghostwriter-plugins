@@ -77,6 +77,25 @@ class TableTest(unittest.TestCase):
         out = run(base, 'hooks/nachspann.py', {'hook': 'back_matter', 'output': 'text', 'language': 'de'})
         self.assertIn('⚠ Stand prüfen', out)
 
+    def test_only_the_requested_part_is_rendered(self):
+        config = json.loads(json.dumps(CONFIG))
+        config['plugins']['index']['verzeichnisse'].append({'id': 'orte', 'titel': 'Ortsverzeichnis'})
+        config['plugins']['index']['spalten'].append({'verzeichnis': 'orte', 'name': 'Ort', 'art': 'text'})
+        base = book(self, [AZADIRACHTIN], config=config)
+        (base / 'plugins/index/eintraege/orte.yml').write_text(
+            yaml.safe_dump({'eintraege': [{'id': 'molo', 'titel': 'Molo', 'werte': {'Ort': 'Molo'}}]}, allow_unicode=True), encoding='utf-8')
+        both = run(base, 'hooks/nachspann.py', {'hook': 'back_matter', 'output': 'text', 'language': 'de'})
+        self.assertIn('# PSM-Index', both)
+        self.assertIn('# Ortsverzeichnis', both)
+        out = run(base, 'hooks/nachspann.py', {'hook': 'back_matter', 'output': 'text', 'language': 'de',
+                                               'part': 'psm', 'part_entry': {'id': 'mat-index-psm', 'part': 'psm'}})
+        self.assertIn('# PSM-Index', out)
+        self.assertNotIn('# Ortsverzeichnis', out)
+
+    def test_unknown_part_gives_no_table(self):
+        base = book(self, [AZADIRACHTIN])
+        self.assertEqual(run(base, 'hooks/nachspann.py', {'hook': 'back_matter', 'output': 'text', 'part': 'orte'}).strip(), '')
+
     def test_no_directory_no_output(self):
         config = json.loads(json.dumps(CONFIG))
         config['plugins']['index']['verzeichnisse'] = []
