@@ -6,6 +6,7 @@ Plugin **figuren** (ghostwriter-plugins#6): Bilder für Romanfiguren und Gesprä
 
 - **Figurenbild** (FB): Bildstil des Projekts, Prompt aus Figurenprofil und Stil, Bildvarianten je Figur mit Prompt und Prüfsumme, gezielte Änderungen wie „nur Kleidung“, Prüfung auf veränderte Dateien und gleiche Kleidung.
 - **Figurengespräch**: im Chat mit einer Figur sprechen, mit Wissensstand bis zu einer Stelle im Buch; Fundstücke und Erkenntnisse kommen nur einzeln und nach Bestätigung ins Figurenprofil, die Ausbeute am Ende sichert das Gespräch und übernimmt nur Angekreuztes.
+- **Stammbaum und Beziehungsnetz** (ST, BN): Figuren über Generationen bzw. beliebige Beziehungen als SVG oder PNG, mit Kennzeichnung unsicherer Angaben, Filtern nach Kapitel und Zeitraum und auf Wunsch als Entwurfsbild im Vor- oder Nachsatz; in der Web-App als Reiter **Beziehungen**.
 
 ## Fähigkeitsstufen
 
@@ -23,7 +24,7 @@ plugins:
   figuren: {}
 ```
 
-Bücher, die Figurenbild schon nutzen (erkennbar an `images/stil.yml` oder `characters/*/bilder.yml`), bekommen das Plugin beim Update eingeschaltet (`plugins.migrate` im Kern). Befehle: **Figurenbild** (FB), **Figurengespräch**.
+Bücher, die Figurenbild schon nutzen (erkennbar an `images/stil.yml` oder `characters/*/bilder.yml`), bekommen das Plugin beim Update eingeschaltet (`plugins.migrate` im Kern). Befehle: **Figurenbild** (FB), **Figurengespräch**, **Stammbaum** (ST), **Beziehungsnetz** (BN).
 
 ## Daten im Buch
 
@@ -37,6 +38,9 @@ python figurenbild.py <buch> prompt <figur> [--art portraet|szene] [--kleidung T
 python figurenbild.py <buch> variante <figur> <bilddatei> --prompt-datei <datei> [--art aenderung --eingabe bild-001]
 python figurenbild.py <buch> waehlen <figur> <bild-id> --status idee|gewaehlt|referenz
 python figurenbild.py <buch> liste [<figur>] | pruefen
+python stammbaum.py <buch> [--view tree|network] [--format svg|png] [--out datei]
+python stammbaum.py <buch> --view network --chapter ch-… --from 1944 --to 1945 --text
+python stammbaum.py <buch> --view network --format png --image mat-nachwort --caption "Beziehungen"
 ```
 
 ## Bleibt im Kern
