@@ -4,7 +4,7 @@
 
 Dynamische Sammelbände für eine GhostWriter-Bibliothek ([#1579](https://github.com/ploeffler/GhostWriter/issues/1579)): Kapitel und Abschnitte mehrerer Bücher in eigener Reihenfolge, mit eigenem Titel. Die Texte werden beim Lesen aus den Quellbüchern aufgelöst, nie kopiert; eine Korrektur im Quellbuch erscheint ohne Kopieren.
 
-**Stand: Stufe 1.** Verweise anlegen, beim Lesen auflösen, kaputte Verweise prüfen. Einschalten in den Bibliothek-Einstellungen, Ansicht im Bücherregal und Bau der Auflage (PDF/EPUB) folgen in Stufe 2.
+**Stand: Stufe 2.** Der Bau der Auflage braucht den Kern ab v2.0.0. Verweise anlegen, beim Lesen auflösen, kaputte Verweise prüfen, in den Bibliothek-Einstellungen einschalten, im Bücherregal sehen und die Auflage (PDF/EPUB) bauen.
 
 ## Daten
 
@@ -13,7 +13,7 @@ Ein Sammelband je Datei auf dem Standard-Branch der Bibliothek: `plugins/sammelb
 ```yaml
 title: Nordadria
 subtitle: Golf von Venedig bis Kvarner
-source: latest            # latest (Vorgabe) oder edition (Stufe 2)
+source: latest            # latest (Vorgabe) oder edition
 parts:
   - book: buch/adria
     chapter: ch-01-revier-im-ueberblick
@@ -39,7 +39,16 @@ python scripts/sammelband.py check   --library <bibliothek> [--json]
 
 ## Einschalten
 
-Bibliotheksweit, nicht je Buch: `level: library`, Daten unter `plugins/sammelband/` auf dem Standard-Branch. Der Kern kennt die Plugin-Ebene `library` (Feld `level` in `plugin.yml`) ab dem Stand, der mit v1.9.29 erscheint; Einschalten und Oberfläche folgen mit Stufe 2.
+Bibliotheksweit, nicht je Buch: `level: library`, Daten unter `plugins/sammelband/` auf dem Standard-Branch. In den Bibliothek-Einstellungen, Reiter „Bibliothek“, unter **Plugins der Bibliothek** einschalten; das schreibt `plugins.sammelband.enabled: true` in `assistant.yml`. Danach steht der Sammelband im Bücherregal in einem eigenen Abschnitt „Sammelbände“.
+
+## Auflage bauen
+
+```
+python scripts/build_edition.py <bibliothek> --collection <slug> --edition N \
+    [--source latest|edition] [--formats pdf,epub] [--date JJJJ-MM-TT] [--out ORDNER]
+```
+
+`source: latest` (Vorgabe) nimmt den aktuellen Stand der Quellbücher, `source: edition` die neueste Auflage je Quellbuch (Tag `<kurztitel>-auflage-N`). Eine Korrektur im Quellbuch erscheint so in der nächsten Auflage. `edition.yml` im Ausgabeordner hält fest, welche Quellstände enthalten sind. Prüfen ohne Bau: `python scripts/build_collection.py check`.
 
 ## Grenzen
 

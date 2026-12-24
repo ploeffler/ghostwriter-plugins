@@ -213,6 +213,7 @@ class PluginAngabenTest(unittest.TestCase):
         self.assertEqual(self.angaben['data_levels'], ['library'])
 
     def test_mindestversion_kennt_die_bibliotheksebene(self):
+        # 1.9.29 kennt das Feld `level`; Bau und Regal-Eintrag bringt der Kern ab v2.0.0 (ANLEITUNG)
         self.assertEqual(self.angaben['ghostwriter'], '>=1.9.29')
 
     def test_pruefung_ist_angemeldet(self):
