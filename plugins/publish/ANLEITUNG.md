@@ -9,7 +9,9 @@ eigenen Status, Probelauf und „Jetzt veröffentlichen“. Ein Ziel blockiert d
 
 - **Website/PWA** (dieses Ziel ist gebaut): die freigegebenen Abschnitte als Seite in ein öffentliches Seiten-Repo
   schieben. Dort liegt die fertige Seite ohne Manuskript, ohne nicht freigegebene Inhalte und ohne Bibliotheksdaten.
-- **SFTP/Webspace** und **WordPress** folgen als eigene Zieldateien (Q587, Q588), ohne dieses Ziel zu ändern.
+- **SFTP/FTPS/rsync** (gebaut): dieselbe freigegebene Seite auf einen eigenen Ordner im Webspace spiegeln, mit
+  `--delete`, aber nur in einem Ordner, den GhostWriter als eigenen erkennt.
+- **WordPress** folgt als eigene Zieldatei (Q588), ohne die anderen Ziele zu ändern.
 
 Grundsätze:
 
@@ -89,21 +91,42 @@ Programm-Repository läuft er nicht.
 Zustände auf der Karte: **grün** = letzter Lauf in Ordnung, **gelb** = eingerichtet, Voraussetzung fehlt (z. B. Secret
 oder `public.site`), **rot** = Fehler, **grau** = nicht eingeschaltet oder noch kein Lauf.
 
+## Ziel SFTP/FTPS/rsync
+
+Baut wie das Ziel Website/PWA (`scripts/build_site.py`) und spiegelt den Stand mit `lftp` (SFTP, FTPS) oder `rsync`
+über SSH. Felder: Server, Port (leer = 22, FTPS = 21), Benutzer, Zielordner (auch Unterordner), Verfahren, Host-Schlüssel
+und Secret.
+
+Schutz vor fremden Ordnern und Datenverlust:
+
+- **Zielpfad:** leer, `/`, `~`, `.` und Pfade mit `..` sind gesperrt, ebenso Anführungszeichen, `$`, Backtick und `\`.
+- **Markierung:** Der Bau trägt `.ghostwriter-publish`. Gelöscht wird nur, wenn der Zielordner leer ist oder diese
+  Markierung aus einem früheren Lauf trägt. Ein fremder, gefüllter Ordner wird nie angetastet; das Ziel meldet rot.
+- **Leerer Bau:** Ohne `index.html` im freigegebenen Bau wird nichts übertragen und nichts gelöscht.
+- **Host-Schlüssel:** wird immer geprüft (`StrictHostKeyChecking=yes`), nie ungefragt angenommen. Zeile aus
+  `ssh-keyscan <Server>` eintragen; ein Fingerabdruck allein reicht nicht.
+- **FTPS:** Zertifikat und Name werden geprüft (`set ssl:verify-certificate yes`, `set ssl:check-hostname yes`).
+- **Probelauf** (`--dry-run`): listet, was übertragen und gelöscht würde, und ändert nichts.
+
+Die Werkzeuge bringt der Lauf mit (`apt-get install -y lftp rsync openssh-client`); fehlen sie, meldet das Ziel „gelb“.
+
 ## Secrets
 
 | Name | Wofür |
 |---|---|
 | `SITE_TOKEN` | fein abgestufter Token mit Schreibrecht nur im Seiten-Repo |
 | `SITE_DEPLOY_KEY` | Deploy-Key mit Schreibrecht nur im Seiten-Repo (geht vor) |
-| `SFTP_PASSWORD`, `SFTP_KEY` | für das Ziel SFTP/Webspace vorgesehen (Q587), noch nicht verwendet |
+| `SFTP_KEY` | privater SSH-Schlüssel (nur SFTP und rsync); wird in eine Datei mit Recht 600 geschrieben, nie als Argument |
+| `SFTP_PASSWORD` | Passwort für SFTP und FTPS; geht als Umgebungsvariable an `lftp`, nie in die Befehlszeile |
 | `WP_APP_PASSWORD` | für das Ziel WordPress vorgesehen (Q588), noch nicht verwendet |
 
 Beide werden nur an das Ziel weitergegeben, das sie in `plugin.yml` anmeldet; ein gewähltes Secret schließt das andere
 aus. Fehlt beides, meldet das Ziel „gelb“ im Klartext, ohne den Wert oder einen Teil davon zu nennen.
 
-## Neues Ziel anlegen (Q587, Q588)
+## Neues Ziel anlegen (Q588)
 
-1. `targets/_vorlage.py` nach `targets/<name>.py` kopieren und `run(ctx)` ausfüllen.
+1. `targets/_vorlage.py` nach `targets/<name>.py` kopieren und `run(ctx)` ausfüllen; Aufbau und Schutzregeln zeigen
+   `targets/website.py` und `targets/sftp.py`.
 2. In `plugin.yml` unter `targets:` einen Eintrag mit `title`, `script`, `secrets` und `fields` ergänzen.
 3. Neue Secret-Namen in `plugin.yml` → `secrets` aufnehmen und hier in der Tabelle nennen.
 4. Tests unter `tests/` ergänzen: Probelauf ohne Netz, nur freigegebene Inhalte, keine Secret-Werte in der Ausgabe.
