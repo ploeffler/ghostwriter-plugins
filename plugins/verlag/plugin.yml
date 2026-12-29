@@ -1,0 +1,68 @@
+# Plugin verlag (Q602, ploeffler/GhostWriter#651): Paket für Verlag und Agentur. Format: schemas/plugin.schema.json im Kern.
+name: verlag
+title: { de: Verlag und Agentur, en: Publisher and agent package }
+description:
+  de: Exposé, Synopsis, Leseprobe, Anschreiben je Empfänger und Autorenvita für Verlage und Agenturen aus dem freigegebenen Buchstand entwerfen; der Autor gibt frei, optional mit Liste der Angeschriebenen.
+  en: Draft the expose, synopsis, reading sample, cover letter per recipient and author bio for publishers and agents from the approved book; the author signs off, optionally with a list of recipients contacted.
+version: 0.1.0
+ghostwriter: ">=1.9.29"
+kinds: [instructions, templates, data]
+capabilities:
+  chat: [expose, synopsis, leseprobe, anschreiben, vita]
+  scripts: [stand, dokumente, freigabe, leseprobe, anschreiben, liste]
+  network: []
+commands:
+  - { de: Verlagspaket, en: Publisher package, short: VP }
+data_levels: [book]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    autor:
+      type: string
+      title: Name für das Anschreiben
+      description: Name oder Pseudonym unter dem Anschreiben; ohne Eintrag project.author.
+    genre:
+      type: string
+      title: Genre
+      description: Z. B. historischer Roman, Sachbuch Ratgeber; steht im Exposé und im Anschreiben.
+    vergleichstitel:
+      type: array
+      title: Vergleichstitel
+      description: Nur hier eingetragene Titel erscheinen im Exposé; der Assistent erfindet keine.
+      items:
+        type: object
+        additionalProperties: false
+        required: [titel]
+        properties:
+          titel: { type: string, minLength: 1, title: Titel }
+          autor: { type: string, title: Autor }
+          jahr: { type: integer, minimum: 1500, title: Jahr }
+          verlag: { type: string, title: Verlag }
+          bezug: { type: string, title: Was verbindet es mit diesem Buch }
+    vita:
+      type: string
+      title: Autorenvita
+      description: Eigener Text (Markdown); ohne Eintrag entwirft der Assistent sie aus Angaben des Autors, nie aus Vermutungen.
+    kontakt:
+      type: object
+      additionalProperties: false
+      title: Kontaktdaten
+      properties:
+        name: { type: string }
+        adresse: { type: string }
+        email: { type: string }
+        telefon: { type: string }
+        web: { type: string, pattern: "^https?://" }
+    leseprobe_seiten:
+      type: integer
+      minimum: 1
+      maximum: 200
+      title: Umfang der Leseprobe in Normseiten
+      description: Vorgabe 30; viele Verlage nennen 20 bis 50 Seiten oder drei Kapitel.
+    normseite_zeichen:
+      type: integer
+      minimum: 500
+      maximum: 5000
+      title: Zeichen je Normseite
+      description: Vorgabe 1800 (Zeichen mit Leerzeichen).
