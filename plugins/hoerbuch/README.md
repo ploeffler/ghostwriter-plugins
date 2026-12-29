@@ -59,4 +59,5 @@ Die Skripte liegen im Buch unter `.ghostwriter/plugins/hoerbuch/scripts/`. Einze
 - Ein Kapitel je Lauf, nie das ganze Buch; Laufzeitgrenze und Teil-Läufe statt Endlosschleife.
 - Kein Audio im Repository; Veröffentlichung bleibt im Buch-Repository und damit privat, solange das Repository privat ist.
 - Keine Gewichte, keine Stimmdateien, kein Engine-Code im Plugin- oder Buch-Repository.
+- Das Plugin erwartet 16-Bit-PCM der Engine (was sie liefert); ein anderes Format bricht ab, statt unbrauchbares Audio zu fügen.
 - Der Wortvergleich prüft Wörter und Reihenfolge, nicht Aussprache oder Betonung. Die Hörkontrolle bleibt beim Menschen.
