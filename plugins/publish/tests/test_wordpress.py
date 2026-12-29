@@ -633,6 +633,18 @@ class ZielTest(unittest.TestCase):
         self.assertEqual(self.fake.finde("pages", "mittelmeer")["status"], "publish")
         self.assertEqual(self.fake.force, [])
 
+    def test_keine_buch_branches_bricht_ab(self):
+        leer = Path(self.tmp.name) / "leer"
+        leer.mkdir()
+        (leer / "ghostwriter.yml").write_text("format: 1\nproject:\n  title: Leer\n", encoding="utf-8")
+        (leer / "scripts").symlink_to(self.kern / "scripts", target_is_directory=True)
+        subprocess.run(["git", "init", "-q"], cwd=leer, check=True)
+        leer_lib = type("Leer", (), {"root": leer})()
+        out = run_target(leer_lib, self.config(), apply=True, env=self.env())
+        self.assertEqual(out["state"], "warnung")
+        self.assertIn("Keine Buch-Branches gefunden", out["message"])
+        self.assertEqual(self.fake.writes, [])
+
     def test_mehr_als_hundert_eintraege_gehen_weiter(self):
         for i in range(101):
             self.fake.add_page(f"seite-{i}", parent=0)

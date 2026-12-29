@@ -348,6 +348,9 @@ class Kern:
         with tempfile.TemporaryDirectory() as work:
             config, entries = self.build_site.discover(self.library, NAMESPACE, work)
             self.konfig = config
+            if not entries:
+                raise WpFehler("Keine Buch-Branches gefunden; nichts geändert. Bitte prüfen, ob der Klon vollständig ist "
+                               "(`refs/remotes/origin/buch/*`) und ob die Bibliothek Bücher hat.", WARNUNG)
             buecher, weggelassen, unfreigegeben, uebergangen = [], 0, 0, 0
             for eintrag in entries:
                 base, bcfg = self.assemble.load(eintrag["dir"])
