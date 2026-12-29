@@ -1,0 +1,57 @@
+# Plugin publish (Q586, #1329): bibliotheksweites Veröffentlichen an mehrere Ziele.
+# Ein Ziel = eine Datei unter targets/; Konfiguration je Ziel in assistant.yml (plugins.publish.config.targets.<ziel>),
+# Secrets nur dem Namen nach. Anleitung: ANLEITUNG.md. Schema: schemas/plugin.schema.json im Kern.
+name: publish
+title: { de: Veröffentlichen, en: Publish }
+description:
+  de: Die Bibliothek an Ziele ausliefern – je Ziel eigene Konfiguration, eigenes Secret, eigener Status, Probelauf und „Jetzt veröffentlichen“; ein Ziel blockiert die anderen nie.
+  en: Deliver the library to targets – each target with its own configuration, secret, status, dry run and “publish now”; one target never blocks the others.
+version: 0.1.0
+ghostwriter: ">=2.1.0"   # Ziele in der plugin.yml und Befehl `library-run` bringt der Kern aus #1329 (v2.2.0)
+level: library
+kinds: [instructions, data]
+capabilities:
+  chat: [veroeffentlichen, auslieferung]
+  scripts: [target]
+commands:
+  - { de: Veröffentlichen, en: Publish, short: VP }
+data_levels: [library]
+secrets: [SITE_DEPLOY_KEY, SITE_TOKEN, SFTP_PASSWORD, SFTP_KEY, WP_APP_PASSWORD]   # die letzten drei gehören zu den Folgezielen SFTP (Q587) und WordPress (Q588)
+# Ziele des Plugins (#1329). Jedes Ziel ist eine eigene Datei unter targets/ und bringt sein Feld-Schema mit; der Kern
+# zeigt daraus eine Karte und führt das Ziel über `scripts/plugins.py library-run` aus. SFTP (Q587) und WordPress (Q588)
+# kommen als je eigene Datei dazu, ohne diese hier zu ändern.
+targets:
+  website:
+    title: { de: Website/PWA (GitHub Pages), en: Website/PWA (GitHub Pages) }
+    description:
+      de: Baut die öffentliche Website aus den freigegebenen Abschnitten und schiebt sie in das Seiten-Repo; dort liegt die Seite ohne Manuskript und ohne nicht freigegebene Inhalte.
+      en: Builds the public website from approved sections and pushes it to the site repository; the page lives there without the manuscript or any unpublished content.
+    script: targets/website.py
+    secrets: [SITE_DEPLOY_KEY, SITE_TOKEN]   # nur diese beiden sieht das Ziel Website
+    fields:
+      type: object
+      additionalProperties: false
+      properties:
+        site_repo:
+          type: string
+          title: Seiten-Repo
+          description: owner/name des öffentlichen Seiten-Repos; leer = public.site_repo der Bibliothek
+          pattern: "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$"
+        secret:
+          type: string
+          enum: [SITE_TOKEN, SITE_DEPLOY_KEY]
+          title: Secret-Name
+          description: Secret mit Schreibrecht nur im Seiten-Repo; der Wert steht nie in der Bibliothek
+        source:
+          type: string
+          enum: [build, folder]
+          title: Quelle
+          description: build = Website hier bauen (Vorgabe); folder = fertigen Ordner veröffentlichen
+        folder:
+          type: string
+          title: Ordner
+          description: Nur bei Quelle folder – Ordner mit index.html, relativ zur Bibliothek
+        git_url:
+          type: string
+          title: Abweichende Git-Adresse
+          description: Nur für Proben und eigenes Git statt GitHub – Push-Ziel als Adresse
