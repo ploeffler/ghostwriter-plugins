@@ -11,7 +11,7 @@ eigenen Status, Probelauf und „Jetzt veröffentlichen“. Ein Ziel blockiert d
   schieben. Dort liegt die fertige Seite ohne Manuskript, ohne nicht freigegebene Inhalte und ohne Bibliotheksdaten.
 - **SFTP/FTPS/rsync** (gebaut): dieselbe freigegebene Seite auf einen eigenen Ordner im Webspace spiegeln, mit
   `--delete`, aber nur in einem Ordner, den GhostWriter als eigenen erkennt.
-- **WordPress** folgt als eigene Zieldatei (Q588), ohne die anderen Ziele zu ändern.
+- **WordPress** (gebaut): die freigegebenen Abschnitte per REST-API als Seiten oder Beiträge, unten beschrieben.
 
 Grundsätze:
 
@@ -127,12 +127,80 @@ Die Werkzeuge bringt der Lauf mit (`apt-get install -y lftp rsync openssh-client
 | `SITE_DEPLOY_KEY` | Deploy-Key mit Schreibrecht nur im Seiten-Repo (geht vor) |
 | `SFTP_KEY` | privater SSH-Schlüssel (nur SFTP und rsync); wird in eine Datei mit Recht 600 geschrieben, nie als Argument |
 | `SFTP_PASSWORD` | Passwort für SFTP und FTPS; geht als Umgebungsvariable an `lftp`, nie in die Befehlszeile |
-| `WP_APP_PASSWORD` | für das Ziel WordPress vorgesehen (Q588), noch nicht verwendet |
+| `WP_APP_PASSWORD` | Anwendungspasswort des WordPress-Benutzers für das Ziel WordPress |
 
 Beide werden nur an das Ziel weitergegeben, das sie in `plugin.yml` anmeldet; ein gewähltes Secret schließt das andere
 aus. Fehlt beides, meldet das Ziel „gelb“ im Klartext, ohne den Wert oder einen Teil davon zu nennen.
 
-## Neues Ziel anlegen (Q588)
+## Ziel WordPress (Q588)
+
+Voraussetzungen: WordPress ab 5.6 mit HTTPS, ein eigener Benutzer mit Rolle **Redakteur** und ein
+**Anwendungspasswort** als Secret `WP_APP_PASSWORD` (WordPress → Benutzer → Profil → Anwendungspasswörter). Manche
+Sicherheits-Plugins schalten Anwendungspasswörter ab; dann meldet der Lauf „gelb“ mit Klartext, ohne den Wert zu nennen.
+
+```yaml
+plugins:
+  publish:
+    enabled: true
+    config:
+      targets:
+        wordpress:
+          address: https://blog.example.org   # nur HTTPS, ohne /wp-json
+          user: redakteur
+          region: mittelmeer                  # Slug der obersten Seite; leer = Kurztitel der Bibliothek
+          form: seiten                        # seiten (Vorgabe) oder beitraege
+          depth: kapitel                      # kapitel (Vorgabe), abschnitt, unterabschnitt
+          numbers: buch                       # buch = wie typesetting.number_headings; ja oder nein
+          announcements: true                 # kurze Beiträge für Neues
+          books:                              # Ausnahme je Buch-Slug
+            nordsee:
+              form: beitraege
+              depth: abschnitt
+```
+
+Was ein Lauf tut:
+
+1. **Quelle:** nur abgeschlossene Abschnitte, Bücher mit `public.show: true`. Was nicht freigegeben ist, fehlt.
+   `public.content` gilt wie auf der Website: `approved` und `draft` = nur abgeschlossene Abschnitte, `excerpt` = nur
+   das erste Kapitel mit Text, `listing` = nur Buchseite ohne Text. `edition` (Stand der letzten Auflage) und
+   unbekannte Werte übergeht das Ziel mit Hinweis; der volle Text eines Buchs ohne Freigabe geht nie ins Netz.
+2. **Gliederung:** Region → Buch → Kapitel → Abschnitt → Unterabschnitt. Bei `form: seiten` entstehen Seiten mit
+   Elternseite, Abschnitte im Kapitel als Überschriften mit Ankern (`#1-1-titel`). Bei `form: beitraege` entstehen
+   verschachtelte Kategorien (Region → Buch → Kapitel …); die Beiträge tragen die von WordPress zurückgegebene
+   Kennung ihrer Kategorie, nicht den Namen. Abschnitte und Unterabschnitte brauchen `structure.subsections` im Buch.
+3. **Form und Tiefe** gelten je Bibliothek; `books` erlaubt die Ausnahme je Buch. Die Nummer im Titel folgt ohne
+   eigene Angabe `typesetting.number_headings` des Buchs.
+4. **Ankündigungen** sind kurze Beiträge: beim ersten Lauf eines Buchs einer, danach je neuem oder erweitertem Kapitel
+   (höchstens einer je Kapitel und Tag). Bei `form: beitraege` entfallen sie, weil die Beiträge selbst die Ankündigung
+   sind. `announcements: false` schaltet sie ab.
+5. **Eigentum (Regel aus #925):** Der Lauf ändert nur Seiten und Beiträge des eigenen Benutzers im eigenen Teilbaum,
+   und nur solche mit dem Hinweis „verwaltet von GhostWriter“ im Inhalt. Fehlt der Hinweis (von Hand angelegt), bricht
+   er mit einer Meldung ab – auch für die Regionsseite und im Probelauf. Ist der Regions-Slug belegt oder gehört eine
+   Seite einem anderen Benutzer, bricht er ebenso ab; WordPress hängt bei belegten Slugs still „-2“ an, auch das ist
+   ein Abbruch. Von Hand angelegte Seiten und Beiträge ohne Hinweis bleiben unberührt.
+6. **Zurückgezogenes** kommt in den Papierkorb (nie endgültig gelöscht) – auch dann, wenn das letzte Buch die
+   Freigabe verliert oder aus der Auswahl fällt. Kategorien bleiben stehen; beim Wechsel von Form oder Tiefe ändern sich
+   die Adressen, alte Seiten und Beiträge wandern in den Papierkorb.
+7. **Probelauf** liest und vergleicht nur; er schreibt nichts und nennt die Zahl der Inhalte, die in den Papierkorb
+   kämen.
+
+Grenzen des Ziels:
+
+- **Bilder im Text** werden nicht in die Mediathek übertragen; der Lauf nennt die Zahl. Das Cover und Downloads bleiben
+  ebenfalls außen vor.
+- **HTML im Text** wird als Text übernommen. Tabellen, Listen, Zitate, Links, fett und kursiv werden übertragen.
+- Die Zuordnung liegt **nicht** in einer Datei unter `plugins/publish/`: Seiten und Kategorien werden bei jedem Lauf
+  über Slug und Elternseite bzw. Elternkategorie gefunden; `publish.yml` im Kern committet nur `status.yml`.
+- **Adressen** folgen dem Titel: ein geänderter Kapitel- oder Abschnittstitel ergibt einen neuen Slug, die alte Seite
+  kommt in den Papierkorb. Ein Wechsel von `form` oder `depth` ändert die Adressen ebenso.
+- Eine geänderte **Region** beginnt einen neuen Baum; der alte Regionsbaum bleibt stehen und wird von Hand aufgeräumt
+  (der Lauf kennt die frühere Region nicht mehr).
+- **Weiterleitungen** verfolgt der Lauf nicht (der Authorization-Kopf darf nicht an ein anderes Ziel gehen): er meldet
+  das Ziel und bittet, die endgültige Adresse einzutragen. Mehr als 5.000 Einträge je Abfrage brechen mit Meldung ab,
+  statt still abzuschneiden.
+- Region, Startseite und Menü der WordPress-Installation werden von Hand gepflegt; der Lauf schreibt dort nichts.
+
+## Neues Ziel anlegen (Q587, Q588)
 
 1. `targets/_vorlage.py` nach `targets/<name>.py` kopieren und `run(ctx)` ausfüllen; Aufbau und Schutzregeln zeigen
    `targets/website.py` und `targets/sftp.py`.

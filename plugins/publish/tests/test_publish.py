@@ -290,7 +290,7 @@ class BibliothekLaufTest(unittest.TestCase):
         self.lib.folder_site()
         self.lib.assistant({'enabled': True, 'source': 'folder', 'folder': 'seite', 'site_repo': 'o/pages'})
         with self.assertRaises(ValueError):
-            self.plugins.library_run(self.lib.root, 'publish', target='wordpress', core='9.9.9')
+            self.plugins.library_run(self.lib.root, 'publish', target='gibtsnicht', core='9.9.9')
 
 
 if __name__ == '__main__':

@@ -6,7 +6,7 @@ title: { de: Veröffentlichen, en: Publish }
 description:
   de: Die Bibliothek an Ziele ausliefern – je Ziel eigene Konfiguration, eigenes Secret, eigener Status, Probelauf und „Jetzt veröffentlichen“; ein Ziel blockiert die anderen nie.
   en: Deliver the library to targets – each target with its own configuration, secret, status, dry run and “publish now”; one target never blocks the others.
-version: 0.2.0
+version: 0.3.0
 ghostwriter: ">=2.1.0"   # Ziele in der plugin.yml und Befehl `library-run` bringt der Kern aus #1329 (v2.2.0)
 level: library
 kinds: [instructions, data]
@@ -18,8 +18,8 @@ commands:
 data_levels: [library]
 secrets: [SITE_DEPLOY_KEY, SITE_TOKEN, SFTP_PASSWORD, SFTP_KEY, WP_APP_PASSWORD]   # die letzten drei gehören zu den Folgezielen SFTP (Q587) und WordPress (Q588)
 # Ziele des Plugins (#1329). Jedes Ziel ist eine eigene Datei unter targets/ und bringt sein Feld-Schema mit; der Kern
-# zeigt daraus eine Karte und führt das Ziel über `scripts/plugins.py library-run` aus. WordPress (Q588) kommt als
-# eigene Datei dazu, ohne diese hier zu ändern.
+# zeigt daraus eine Karte und führt das Ziel über `scripts/plugins.py library-run` aus. SFTP (Q587) und WordPress
+# (Q588) stehen unten.
 targets:
   website:
     title: { de: Website/PWA (GitHub Pages), en: Website/PWA (GitHub Pages) }
@@ -55,6 +55,62 @@ targets:
           type: string
           title: Abweichende Git-Adresse
           description: Nur für Proben und eigenes Git statt GitHub – Push-Ziel als Adresse
+  wordpress:
+    title: { de: WordPress, en: WordPress }
+    description:
+      de: Veröffentlicht die freigegebenen Abschnitte per REST-API als Seiten oder Beiträge; Region, Buch, Kapitel und Abschnitte mit Elternseite bzw. verschachtelten Kategorien, Ankündigungen als kurze Beiträge, Papierkorb statt Löschen.
+      en: Publishes approved sections through the REST API as pages or posts; region, book, chapter and sections with parent pages or nested categories, announcements as short posts, trash instead of deletion.
+    script: targets/wordpress.py
+    secrets: [WP_APP_PASSWORD]   # nur dieses Ziel sieht das Anwendungspasswort
+    fields:
+      type: object
+      additionalProperties: false
+      properties:
+        address:
+          type: string
+          title: Adresse
+          description: HTTPS-Adresse der WordPress-Installation, z. B. https://blog.example.org (ohne /wp-json)
+          pattern: "^https://[^\\s]+$"
+        user:
+          type: string
+          title: Benutzer
+          description: WordPress-Benutzer mit Rolle Redakteur und eigenem Anwendungspasswort
+          minLength: 1
+        region:
+          type: string
+          title: Region (Slug)
+          description: Slug der obersten Seite bzw. Kategorie, z. B. mittelmeer; leer = Kurztitel der Bibliothek
+          pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        form:
+          type: string
+          enum: [seiten, beitraege]
+          title: Form
+          description: seiten = Elternseiten (Vorgabe); beitraege = verschachtelte Kategorien
+        depth:
+          type: string
+          enum: [kapitel, abschnitt, unterabschnitt]
+          title: Tiefe
+          description: kapitel (Vorgabe), abschnitt oder unterabschnitt (braucht Feingliederung im Buch)
+        numbers:
+          type: string
+          enum: [buch, ja, nein]
+          title: Nummer im Titel
+          description: buch = wie typesetting.number_headings des Buchs (Vorgabe); ja oder nein überschreibt
+        announcements:
+          type: boolean
+          title: Ankündigungen
+          description: Kurze Beiträge für neue oder erweiterte Kapitel; bei Form beitraege ohne Wirkung
+        books:
+          type: object
+          title: Ausnahme je Buch
+          description: Abweichende Form, Tiefe oder Nummerierung je Buch-Slug
+          additionalProperties:
+            type: object
+            additionalProperties: false
+            properties:
+              form: { type: string, enum: [seiten, beitraege] }
+              depth: { type: string, enum: [kapitel, abschnitt, unterabschnitt] }
+              numbers: { type: string, enum: [buch, ja, nein] }
 
   sftp:
     title: { de: SFTP/FTPS/rsync (Webspace), en: SFTP/FTPS/rsync (web space) }
