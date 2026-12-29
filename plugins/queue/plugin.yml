@@ -1,0 +1,32 @@
+# Plugin queue, Stufe 1 (Q589, #835): Aufträge als GitHub-Issues über die vorhandene Warteschlange.
+# Stufe 2/3 (Agent auf GitHub, Konfliktregeln, Widget) sind nicht freigegeben.
+# Schema: schemas/plugin.schema.json im Kern.
+name: queue
+title: { de: Auftrags-Queue, en: Job queue }
+description:
+  de: Buchaufträge als GitHub-Issues einreihen, als erzeugte Queue-Tabelle anzeigen und Übergaben als Kommentar festhalten; ausgeführt werden sie von der Sitzung, nicht von einem Agenten auf GitHub
+  en: Queue book jobs as GitHub issues, show them as a generated table and record handovers as comments; the session executes them, not an agent on GitHub
+version: 0.1.0
+ghostwriter: ">=2.1"
+kinds: [instructions]
+capabilities:
+  chat: [einreihen, tabelle, uebergabe]
+  scripts: [einrichten, einreihen, tabelle, uebergabe, labels]
+  network: [github]
+commands:
+  - { de: Auftrags-Queue, en: Job queue, short: AQ }
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    network:
+      type: boolean
+      description: Netzfreigabe für GitHub-Aufrufe über gh (Labels anlegen, Queue-Tabelle schreiben, Übergabe kommentieren); Vorgabe false
+    queue_issue:
+      type: integer
+      minimum: 1
+      description: Nummer des Issues mit der erzeugten Queue-Tabelle (Label gw-queue)
+    language:
+      type: string
+      enum: [de, en]
+      description: Sprache der erzeugten Tabelle und Übergaben (Vorgabe de)

@@ -1,0 +1,500 @@
+"""Plugin hoerbuch: Lesetext, Wortvergleich, Wiederaufnahme, Kapiteldateien, Metadaten (Q126, GhostWriter#1007).
+
+Die Engine ist nachgebildet: ein kleiner HTTP-Server im Testprozess liefert WAV-Audio und
+zählt die Aufträge. So läuft der ganze Ablauf ohne Modell, ohne Netz und ohne GPU.
+"""
+import base64
+import io
+import json
+import shutil
+import sys
+import tempfile
+import threading
+import unittest
+import wave
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from unittest import mock
+
+PLUGIN = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PLUGIN / 'scripts'))
+
+import hoerbuch as hb  # noqa: E402
+
+ENGINE_REF = '32e683d6b06ed81b0fcbb225eb2f19659da8476b'
+
+
+def wav_bytes(seconds=0.2, rate=24000):
+    buffer = io.BytesIO()
+    with wave.open(buffer, 'wb') as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(rate)
+        handle.writeframes(b'\x00\x01' * int(rate * seconds))
+    return buffer.getvalue()
+
+
+class Engine:
+    """Nachgebildete Engine: /readyz, /predict, Auftragszähler, optional mit Fehler."""
+
+    def __init__(self, fail_on=None, delay=0.0):
+        self.requests = []
+        self.fail_on = fail_on
+        self.delay = delay
+        self.server = ThreadingHTTPServer(('127.0.0.1', 0), self.handler())
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+
+    @property
+    def url(self):
+        return f'http://127.0.0.1:{self.server.server_address[1]}'
+
+    def handler(engine):
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                if self.path == '/readyz':
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(b'ok')
+                else:
+                    self.send_response(404)
+                    self.end_headers()
+
+            def do_POST(self):
+                length = int(self.headers.get('Content-Length') or 0)
+                payload = json.loads(self.rfile.read(length) or b'{}')
+                engine.requests.append(payload)
+                if engine.delay:
+                    import time
+                    time.sleep(engine.delay)
+                text = payload.get('text', '')
+                if engine.fail_on and engine.fail_on in text:
+                    self.send_response(500)
+                    self.end_headers()
+                    return
+                body = json.dumps({'audio_b64': base64.b64encode(wav_bytes()).decode()}).encode()
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+        return Handler
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def section_file(folder, name, title, body, number=None):
+    folder.mkdir(parents=True, exist_ok=True)
+    front = ['---', f'title: "{title}"']
+    if number:
+        front.append(f'number: "{number}"')
+    front += ['---', '', f'# {title}', '', '## Ziel des Abschnitts', '', 'Offen.', '', '## Manuskript', '', body, '']
+    path = folder / name
+    path.write_text('\n'.join(front), encoding='utf-8')
+    return path
+
+
+def make_chapter(root, sections=3, extra=''):
+    chapter = root / 'chapters' / '01-testkapitel'
+    sentences = [
+        'Der erste Satz steht hier. Er hat **fett** und *kursiv* und bleibt lesbar.',
+        'Ein Satz mit [Verweis](https://example.org/seite) und `Code`.',
+        '| Etikett | Bedeutung |\n| --- | --- |\n| Faul | Start fällt schwer |',
+    ]
+    for number in range(1, sections + 1):
+        body = sentences[(number - 1) % len(sentences)] + (extra if number == 1 else '')
+        section_file(chapter / 'sections', f'{number:02}-abschnitt-{number}.md',
+                     f'Abschnitt {number}', body, f'1.{number}')
+    (chapter / 'README.md').write_text('# Kapitel 1 – Testkapitel\n\n## Quellen\n\n- Bleibt unverändert.\n',
+                                       encoding='utf-8')
+    return chapter
+
+
+def run_args(chapter, output, engine, **kw):
+    values = {'deadline-seconds': '600', 'engine-ref': ENGINE_REF, 'tag': 'hoerbuch-01-testkapitel',
+              'model': hb.MODEL['name'], 'voice': 'Juri', 'vollstaendig': 'true'}
+    values.update({name.replace('_', '-'): value for name, value in kw.items()})
+    args = ['run', '--chapter', str(chapter), '--output', str(output), '--engine', engine]
+    for name, value in values.items():
+        args += [f'--{name}', value]
+    return args
+
+
+class TextTest(unittest.TestCase):
+    def section(self, body, title='Titel'):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        return section_file(tmp, 'abschnitt.md', title, body)
+
+    def test_marker_und_notizen_bleiben_draussen(self):
+        path = self.section('Ein Satz. *[QUELLE PRÜFEN: Band 2]* Und [MEDIZIN PRÜFEN: vorsichtig] weiter.\n\n'
+                            '*[PLATZHALTER-ANEKDOTE: eigenes Erlebnis]* Ende.')
+        info = hb.section_text(path)
+        self.assertEqual(info['markers'], 3)
+        self.assertNotIn('PRÜFEN', info['text'])
+        self.assertNotIn('PLATZHALTER', info['text'])
+        self.assertNotIn('eigenes Erlebnis', info['text'])
+        self.assertIn('Ein Satz. Und weiter.', info['text'])
+
+    def test_tabelle_wird_zu_saetzen(self):
+        info = hb.section_text(self.section('Vorher:\n\n| Etikett | Was dahinter steckt |\n| --- | --- |\n'
+                                            '| Faul | Start fällt schwer |\n\nNachher.'))
+        self.assertIn('Etikett: Was dahinter steckt.', info['text'])
+        self.assertIn('Faul: Start fällt schwer.', info['text'])
+        self.assertNotIn('|', info['text'])
+        self.assertNotIn('---', info['text'])
+
+    def test_ueberschrift_und_titel_bleiben(self):
+        info = hb.section_text(self.section('### Zwischenschritt\n\nText danach.'))
+        self.assertTrue(info['text'].startswith('Titel.'))
+        self.assertIn('Zwischenschritt', info['text'])
+        self.assertNotIn('###', info['text'])
+
+    def test_verweis_und_bild_ohne_adresse(self):
+        info = hb.section_text(self.section('Siehe [die Quelle](https://example.org/x) und '
+                                            '![Das Bild](bild.png).'))
+        self.assertIn('die Quelle', info['text'])
+        self.assertIn('Das Bild', info['text'])
+        self.assertNotIn('example.org', info['text'])
+        self.assertNotIn('bild.png', info['text'])
+
+    def test_nur_manuskript_wird_gelesen(self):
+        path = self.section('Der Satz.')
+        text = path.read_text(encoding='utf-8').replace('## Ziel des Abschnitts\n\nOffen.',
+                                                        '## Ziel des Abschnitts\n\nNur eine Notiz.')
+        path.write_text(text, encoding='utf-8')
+        self.assertNotIn('Nur eine Notiz', hb.section_text(path)['text'])
+
+    def test_kopfbereich_und_quellen_unveraendert(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        path = self.section('Text.')
+        before = path.read_bytes()
+        hb.section_text(path)
+        self.assertEqual(before, path.read_bytes())
+
+    def test_wortvergleich_erkennt_ausgelassenes_wort(self):
+        path = self.section('Eins zwei drei vier fünf.')
+        with mock.patch.object(hb, 'spoken', return_value='Eins zwei vier fünf.'):
+            with self.assertRaises(hb.HoerbuchError) as error:
+                hb.section_text(path)
+        self.assertIn('weicht vom Manuskript ab', str(error.exception))
+
+    def test_wortvergleich_erkennt_doppeltes_wort(self):
+        path = self.section('Eins zwei drei.')
+        with mock.patch.object(hb, 'spoken', return_value='Eins zwei zwei drei.'):
+            with self.assertRaises(hb.HoerbuchError):
+                hb.section_text(path)
+
+    def test_wortvergleich_ignoriert_auszeichnung_und_marker(self):
+        path = self.section('**Fett** und [QUELLE PRÜFEN: x] *kursiv* mit [Link](http://a.b/c).')
+        result = hb.compare(path)
+        self.assertTrue(result['gleich'], result['erste_abweichung'])
+        self.assertEqual(result['markers'], 1)
+        self.assertGreater(result['words'], 4)
+
+    def test_abgleich_echter_abschnitte(self):
+        fixture = Path('/workspace/project/GhostWriter/tests/fixtures')
+        sections = sorted(fixture.glob('*/chapters/*/sections/*.md')) if fixture.is_dir() else []
+        if not sections:
+            self.skipTest('Testbuch des Kerns nicht vorhanden')
+        for path in sections:
+            with self.subTest(section=path.name):
+                self.assertTrue(hb.compare(path)['gleich'])
+
+    def test_zahlen_und_umlaute_bleiben(self):
+        info = hb.section_text(self.section('Über 3,5 Stunden und 200.000 EUR – Größe zählt.'))
+        self.assertIn('Über 3,5 Stunden und 200.000 EUR', info['text'])
+
+    def test_ohne_manuskript_klare_meldung(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        path = tmp / 'x.md'
+        path.write_text('---\ntitle: "X"\n---\n\n# X\n\nNur Notizen.\n', encoding='utf-8')
+        with self.assertRaises(hb.HoerbuchError) as error:
+            hb.section_text(path)
+        self.assertIn('## Manuskript', str(error.exception))
+
+
+class WavTest(unittest.TestCase):
+    def test_schreiben_und_lesen_mit_pruefsumme(self):
+        data = hb.build_wav((1, 2, 24000), b'\x00\x01' * 100, hb.text_tag('a' * 64))
+        params, frames, comment = hb.wav_parts(data)
+        self.assertEqual(params, (1, 2, 24000))
+        self.assertEqual(len(frames), 200)
+        self.assertEqual(hb.comment_sha(comment), 'a' * 64)
+        with wave.open(io.BytesIO(data), 'rb') as handle:      # bleibt ein gültiges WAV
+            self.assertEqual(handle.getnframes(), 100)
+
+    def test_wiederverwendung_nur_bei_gleichem_text(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        target = tmp / 'abschnitt-01.wav'
+        target.write_bytes(hb.build_wav((1, 2, 24000), b'\x00\x01' * 2400, hb.text_tag('b' * 64)))
+        self.assertIsNotNone(hb.read_audio_section(target, 'b' * 64))
+        self.assertIsNone(hb.read_audio_section(target, 'c' * 64))
+
+    def test_kaputte_datei_wird_nicht_uebernommen(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        target = tmp / 'abschnitt-01.wav'
+        target.write_bytes(b'kein wav')
+        self.assertIsNone(hb.read_audio_section(target, 'd' * 64))
+
+
+class RunTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.chapter = make_chapter(self.root)
+        self.out = self.root / 'ergebnis'
+        patcher = mock.patch.object(hb, 'make_mp3', return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_vollstaendiges_kapitel(self):
+        with Engine() as engine:
+            code = hb.main(run_args(self.chapter, self.out, engine.url))
+        self.assertEqual(code, 0)
+        for name in ('lesetext.txt', 'abschnitte.json', 'messwerte.json', 'hoerbuch.yml',
+                     'abschnitt-01.wav', 'abschnitt-03.wav', 'kapitel.wav'):
+            self.assertTrue((self.out / name).is_file(), name)
+        self.assertEqual(len(engine.requests), 3)
+        meta = hb.yaml.safe_load((self.out / 'hoerbuch.yml').read_text(encoding='utf-8'))
+        self.assertEqual(meta['title'], 'Kapitel 1 – Testkapitel')
+        self.assertTrue(meta['vollstaendig'])
+        self.assertEqual(meta['model_revision'], hb.MODEL['revision'])
+        self.assertEqual(meta['decoder']['revision'], hb.DECODER['revision'])
+        self.assertEqual(meta['engine']['ref'], ENGINE_REF)
+        self.assertEqual(meta['tag'], 'hoerbuch-01-testkapitel')
+        self.assertEqual(len(meta['sections']), 3)
+        self.assertEqual(meta['license']['attribution'], 'Powered by TontaubeV1')
+        rows = json.loads((self.out / 'abschnitte.json').read_text(encoding='utf-8'))
+        self.assertTrue(all(row['text_sha256'] and row['words'] > 0 for row in rows))
+        with wave.open(str(self.out / 'kapitel.wav'), 'rb') as handle:
+            self.assertGreater(handle.getnframes(), 3 * 0.2 * 24000)
+
+    def test_engine_bekommt_text_ohne_marker(self):
+        with Engine() as engine:
+            hb.main(run_args(self.chapter, self.out, engine.url))
+        text = engine.requests[0]['text']
+        self.assertEqual(engine.requests[0]['language'], 'german')
+        self.assertEqual(engine.requests[0]['voice_path'], 'samples/Juri.mp3')
+        self.assertEqual(engine.requests[0]['verbalizer'], 'off')
+        self.assertNotIn('**', text)
+
+    def test_zweiter_lauf_nimmt_wieder_auf(self):
+        with Engine() as engine:
+            hb.main(run_args(self.chapter, self.out, engine.url))
+            first = len(engine.requests)
+            code = hb.main(run_args(self.chapter, self.out, engine.url))
+            second = len(engine.requests)
+        self.assertEqual(code, 0)
+        self.assertEqual(first, 3)
+        self.assertEqual(second, 3, 'unveränderte Abschnitte dürfen keinen neuen Auftrag auslösen')
+        rows = json.loads((self.out / 'abschnitte.json').read_text(encoding='utf-8'))
+        self.assertTrue(all(row['reused'] for row in rows))
+
+    def test_geaenderter_abschnitt_wird_neu_vertont(self):
+        with Engine() as engine:
+            hb.main(run_args(self.chapter, self.out, engine.url))
+            path = self.chapter / 'sections' / '02-abschnitt-2.md'
+            path.write_text(path.read_text(encoding='utf-8').replace('Ein Satz mit', 'Ein neuer Satz mit'),
+                            encoding='utf-8')
+            before = len(engine.requests)
+            code = hb.main(run_args(self.chapter, self.out, engine.url))
+            after = len(engine.requests)
+        self.assertEqual(code, 0)
+        self.assertEqual(after - before, 1)
+        rows = json.loads((self.out / 'abschnitte.json').read_text(encoding='utf-8'))
+        self.assertFalse(rows[1]['reused'])
+        self.assertTrue(rows[0]['reused'] and rows[2]['reused'])
+
+    def test_teil_lauf_ohne_kapiteldateien(self):
+        file = self.chapter / 'sections' / '02-abschnitt-2.md'
+        with Engine() as engine:
+            code = hb.main(run_args(self.chapter, self.out, engine.url, section=str(file),
+                                    vollstaendig='false'))
+        self.assertEqual(code, 0)
+        self.assertEqual(len(engine.requests), 1)
+        self.assertTrue((self.out / 'abschnitt-02.wav').is_file())
+        self.assertFalse((self.out / 'kapitel.wav').exists())
+        meta = hb.yaml.safe_load((self.out / 'hoerbuch.yml').read_text(encoding='utf-8'))
+        self.assertFalse(meta['vollstaendig'])
+        self.assertFalse(meta['audio'])
+
+    def test_teil_lauf_nutzt_stabile_nummer(self):
+        file = self.chapter / 'sections' / '03-abschnitt-3.md'
+        with Engine() as engine:
+            hb.main(run_args(self.chapter, self.out, engine.url, section=str(file), vollstaendig='false'))
+        self.assertTrue((self.out / 'abschnitt-03.wav').is_file())
+        self.assertFalse((self.out / 'abschnitt-01.wav').exists())
+
+    def test_laufzeitgrenze_vor_dem_ersten_abschnitt(self):
+        with Engine() as engine, mock.patch.object(hb, 'TIMEOUT_MIN_SECONDS', 1000):
+            code = hb.main(run_args(self.chapter, self.out, engine.url, deadline_seconds='10'))
+        self.assertEqual(code, 1)
+        self.assertEqual(engine.requests, [])
+        self.assertFalse((self.out / 'abschnitt-01.wav').exists())
+        report = json.loads((self.out / 'messwerte.json').read_text(encoding='utf-8'))
+        self.assertEqual(report['status'], 'Laufzeitgrenze erreicht')
+
+    def test_laufzeitgrenze_haelt_mitten_im_kapitel_an(self):
+        chapter = make_chapter(self.root / 'lang', sections=5)
+        with Engine(delay=0.2) as engine, mock.patch.object(hb, 'TIMEOUT_MIN_SECONDS', 0.35):
+            code = hb.main(run_args(chapter, self.out, engine.url, deadline_seconds='1'))
+        self.assertEqual(code, 1)
+        self.assertTrue(engine.requests)
+        written = sorted(path.name for path in self.out.glob('abschnitt-*.wav'))
+        self.assertTrue(written)
+        self.assertLess(len(written), 5)
+        self.assertFalse((self.out / 'kapitel.wav').exists())
+        report = json.loads((self.out / 'messwerte.json').read_text(encoding='utf-8'))
+        self.assertEqual(report['status'], 'Laufzeitgrenze erreicht')
+        self.assertGreater(report['failed'], 0)
+
+    def test_engine_fehler_bricht_ab(self):
+        with Engine(fail_on='erste') as engine:
+            code = hb.main(run_args(self.chapter, self.out, engine.url))
+        self.assertEqual(code, 1)
+        report = json.loads((self.out / 'messwerte.json').read_text(encoding='utf-8'))
+        self.assertEqual(report['failed'], 1)
+
+    def test_engine_nicht_erreichbar(self):
+        code = hb.main(run_args(self.chapter, self.out, 'http://127.0.0.1:9'))
+        self.assertEqual(code, 1)
+        self.assertFalse((self.out / 'abschnitt-01.wav').exists())
+
+    def test_fremder_abschnitt_ist_ein_aufruffehler(self):
+        other = make_chapter(self.root / 'anderes')
+        with Engine() as engine:
+            code = hb.main(run_args(self.chapter, self.out, engine.url,
+                                    section=str(other / 'sections' / '01-abschnitt-1.md')))
+        self.assertEqual(code, 2)
+        self.assertEqual(engine.requests, [])
+
+    def test_unbekanntes_kapitel(self):
+        with Engine() as engine:
+            code = hb.main(run_args(self.root / 'gibtsnicht', self.out, engine.url))
+        self.assertEqual(code, 1)
+
+    def test_lesetext_und_metadaten_enthalten_keinen_audioinhalt(self):
+        with Engine() as engine:
+            hb.main(run_args(self.chapter, self.out, engine.url))
+        self.assertNotIn('audio_b64', (self.out / 'lesetext.txt').read_text(encoding='utf-8'))
+        names = sorted(path.name for path in self.out.iterdir())
+        self.assertEqual(names, ['abschnitt-01.wav', 'abschnitt-02.wav', 'abschnitt-03.wav',
+                                 'abschnitte.json', 'hoerbuch.yml', 'kapitel.wav', 'lesetext.txt',
+                                 'messwerte.json'])
+
+    def test_prepare_ohne_engine(self):
+        code = hb.main(['prepare', '--chapter', str(self.chapter), '--output', str(self.out)])
+        self.assertEqual(code, 0)
+        self.assertIn('Abschnitt 1', (self.out / 'lesetext.txt').read_text(encoding='utf-8'))
+
+    def test_check_meldet_gleich(self):
+        code = hb.main(['check', '--chapter', str(self.chapter)])
+        self.assertEqual(code, 0)
+
+
+class PluginTest(unittest.TestCase):
+    def test_pflichtdateien(self):
+        for name in ('plugin.yml', 'README.md', 'README.en.md', 'ANLEITUNG.md', 'ANLEITUNG.en.md',
+                     'scripts/hoerbuch.py'):
+            self.assertTrue((PLUGIN / name).is_file(), name)
+
+    def test_kennung_und_version(self):
+        meta = hb.yaml.safe_load((PLUGIN / 'plugin.yml').read_text(encoding='utf-8'))
+        self.assertEqual(meta['name'], 'hoerbuch')
+        self.assertEqual(meta['version'], '0.1.0')
+        self.assertEqual(meta['title']['de'], 'Hörbuch')
+        self.assertEqual(meta['title']['en'], 'Audiobook')
+        self.assertEqual(meta['commands'][0]['short'], 'HB')
+        for token in ('run', 'prepare', 'check', 'assemble'):
+            self.assertIn(token, meta['capabilities']['scripts'])
+        self.assertEqual(meta['secrets'], [])
+
+    def test_feste_revisionen_sind_commits(self):
+        for revision in (hb.MODEL['revision'], hb.DECODER['revision']):
+            self.assertRegex(revision, r'^[0-9a-f]{40}$')
+
+    def test_keine_gewichte_oder_stimmen_im_repo(self):
+        forbidden = ('*.bin', '*.safetensors', '*.wav', '*.mp3', '*.voice.bin', '*.pt', '*.onnx')
+        found = [path.name for pattern in forbidden for path in PLUGIN.rglob(pattern)]
+        self.assertEqual(found, [])
+
+    def test_doku_nennt_lizenzauflagen(self):
+        text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
+        self.assertIn('Tontaube Community Model License 1.0', text)
+        self.assertIn('200.000 EUR', text)
+        self.assertIn('Powered by TontaubeV1', text)
+        self.assertIn(hb.MODEL['revision'], text)
+        self.assertIn(hb.DECODER['revision'], text)
+        self.assertIn('KI-Stimme', text)
+        self.assertIn('Trainingsmaterial', text)
+
+    def test_englische_doku_nennt_lizenzauflagen(self):
+        text = (PLUGIN / 'README.en.md').read_text(encoding='utf-8')
+        self.assertIn('Tontaube Community Model License 1.0', text)
+        self.assertIn('200,000 EUR', text)
+        self.assertIn('Powered by TontaubeV1', text)
+        self.assertIn('AI voice', text)
+
+    def test_tontaube_nicht_im_namen(self):
+        meta = hb.yaml.safe_load((PLUGIN / 'plugin.yml').read_text(encoding='utf-8'))
+        self.assertNotIn('tontaube', meta['name'].lower())
+        self.assertNotIn('Tontaube', meta['title']['de'] + meta['title']['en'])
+
+    def test_anleitung_verweist_auf_gegenstueck(self):
+        self.assertIn('README.en.md', (PLUGIN / 'README.md').read_text(encoding='utf-8'))
+        self.assertIn('README.md', (PLUGIN / 'README.en.md').read_text(encoding='utf-8'))
+
+
+class SchnittstelleTest(unittest.TestCase):
+    """Der Kern-Ablauf (hoerbuch.yml) ruft genau diese Form auf."""
+
+    def test_kernaufruf_wird_verstanden(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        chapter = make_chapter(root, sections=1)
+        args = ['run', '--chapter', str(chapter), '--output', str(root / 'out'),
+                '--engine', 'http://127.0.0.1:8080', '--deadline-seconds', '18000',
+                '--model', 'TontaubeV1.1-Turbo', '--voice', 'Juri', '--engine-ref', ENGINE_REF,
+                '--tag', 'hoerbuch-01-testkapitel', '--run-url', 'https://example.org/run/1',
+                '--vollstaendig', 'true', '--section', str(chapter / 'sections' / '01-abschnitt-1.md')]
+        with mock.patch('sys.argv', ['hoerbuch.py'] + args), \
+                mock.patch.object(hb, 'run', wraps=hb.run) as called, \
+                mock.patch.object(hb, 'engine_ready', return_value=True), \
+                mock.patch.object(hb, 'synthesize', return_value=((1, 2, 24000), b'\x00\x01' * 100)), \
+                mock.patch.object(hb, 'make_mp3', return_value=None):
+            self.assertEqual(hb.main(), 0)
+        self.assertTrue(called.called)
+        meta = hb.yaml.safe_load((root / 'out' / 'hoerbuch.yml').read_text(encoding='utf-8'))
+        self.assertEqual(meta['run'], 'https://example.org/run/1')
+        self.assertEqual(meta['model'], 'TontaubeV1.1-Turbo')
+        self.assertEqual(meta['voice'], 'Juri')
+
+    def test_metadaten_haben_die_felder_des_kerns(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        chapter = make_chapter(root, sections=1)
+        with Engine() as engine:
+            hb.main(run_args(chapter, root / 'out', engine.url))
+        meta = hb.yaml.safe_load((root / 'out' / 'hoerbuch.yml').read_text(encoding='utf-8'))
+        for field in ('chapter', 'folder', 'title', 'tag', 'model', 'voice', 'engine', 'sections',
+                      'vollstaendig', 'audio', 'generated_at', 'run'):
+            self.assertIn(field, meta)
+        self.assertEqual(meta['chapter'], chapter.as_posix())
+        self.assertEqual(meta['folder'], '01-testkapitel')
+
+
+if __name__ == '__main__':
+    unittest.main()
