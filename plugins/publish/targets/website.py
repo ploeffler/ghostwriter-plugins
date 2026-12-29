@@ -1,7 +1,7 @@
 """Ziel Website/PWA des Plugins publish (#1329, Q586): freigegebene Abschnitte als Seite in ein öffentliches Seiten-Repo.
 
 Gebaut wird mit dem Kern (`scripts/build_site.py`): nur abgeschlossene Abschnitte, keine Schlüssel, kein Manuskript
-außerhalb der Freigabe. Geschoben wird mit `scripts/site_publish.py` nach `gh-pages` des Seiten-Repos; dort liegt
+außerhalb der Freigabe. Auch ein fertiger Ordner (Quelle folder) gilt nur mit `site-status.json` und `publish: true`. Geschoben wird mit `scripts/site_publish.py` nach `gh-pages` des Seiten-Repos; dort liegt
 allein die fertige Seite. Jeder Lauf ersetzt den Stand vollständig, ein nicht mehr freigegebenes Buch verschwindet
 also beim nächsten Lauf. Ohne Schlüssel bricht nichts ab: das Ziel meldet „gelb“ und die anderen Ziele laufen weiter.
 
@@ -36,7 +36,9 @@ def _bauen(library, ziel):
 
 
 def _ordner_pruefen(library, cfg):
-    """Fertigen Ordner prüfen (Quelle folder): Pfad liegt in der Bibliothek und enthält index.html."""
+    """Fertigen Ordner prüfen (Quelle folder): Pfad liegt in der Bibliothek, enthält index.html und trägt eine
+    `site-status.json` mit `publish: true`. Ohne diesen Nachweis aus `build_site.py` gilt der Ordner als nicht
+    freigegeben und wird nicht veröffentlicht."""
     rel = str(cfg.get("folder") or "").strip()
     if not rel:
         return None, schritt("Quelle", FEHLER, "Quelle folder ohne Ordner: Feld „Ordner“ ausfüllen.")
@@ -49,7 +51,13 @@ def _ordner_pruefen(library, cfg):
         return None, schritt("Quelle", FEHLER, f"Ordner {rel} fehlt.")
     if not (folder / "index.html").is_file():
         return None, schritt("Quelle", FEHLER, f"Ordner {rel} enthält keine index.html.")
-    return folder, schritt("Quelle", OK, f"Fertiger Ordner {rel}.")
+    status = lies_yaml(folder / "site-status.json")
+    if status.get("publish") is not True:
+        grund = str(status.get("reason") or "site-status.json fehlt oder trägt nicht publish: true")
+        return None, schritt("Quelle", WARNUNG, f"Ordner {rel} ist nicht freigegeben ({kuerzen(grund)}): "
+                                               "Veröffentlicht wird nur ein Stand, den build_site.py mit "
+                                               "site-status.json und publish: true freigegeben hat.")
+    return folder, schritt("Quelle", OK, f"Fertiger Ordner {rel} (freigegeben).")
 
 
 def run(ctx):

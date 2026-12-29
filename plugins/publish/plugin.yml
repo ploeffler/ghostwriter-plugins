@@ -16,7 +16,7 @@ capabilities:
 commands:
   - { de: Veröffentlichen, en: Publish, short: VP }
 data_levels: [library]
-secrets: [SITE_DEPLOY_KEY, SITE_TOKEN]
+secrets: [SITE_DEPLOY_KEY, SITE_TOKEN, SFTP_PASSWORD, SFTP_KEY, WP_APP_PASSWORD]   # die letzten drei gehören zu den Folgezielen SFTP (Q587) und WordPress (Q588)
 # Ziele des Plugins (#1329). Jedes Ziel ist eine eigene Datei unter targets/ und bringt sein Feld-Schema mit; der Kern
 # zeigt daraus eine Karte und führt das Ziel über `scripts/plugins.py library-run` aus. SFTP (Q587) und WordPress (Q588)
 # kommen als je eigene Datei dazu, ohne diese hier zu ändern.
@@ -24,10 +24,10 @@ targets:
   website:
     title: { de: Website/PWA (GitHub Pages), en: Website/PWA (GitHub Pages) }
     description:
-      de: Baut die öffentliche Website aus den freigegebenen Abschnitten und schiebt sie in das Seiten-Repo; dort liegt nur die Seite, kein Buchtext.
-      en: Builds the public website from approved sections and pushes it to the site repository; only the site lives there, no book text.
+      de: Baut die öffentliche Website aus den freigegebenen Abschnitten und schiebt sie in das Seiten-Repo; dort liegt die Seite ohne Manuskript und ohne nicht freigegebene Inhalte.
+      en: Builds the public website from approved sections and pushes it to the site repository; the page lives there without the manuscript or any unpublished content.
     script: targets/website.py
-    secrets: [SITE_DEPLOY_KEY, SITE_TOKEN]
+    secrets: [SITE_DEPLOY_KEY, SITE_TOKEN]   # nur diese beiden sieht das Ziel Website
     fields:
       type: object
       additionalProperties: false
