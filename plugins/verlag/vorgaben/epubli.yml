@@ -1,15 +1,16 @@
-# Vorgaben epubli (Q603, #655).
-# STATUS: ungeprueft. Nur die Werte, die für alle Dienste gelten; Maße und Grenzen fehlen, bis sie aus der Quelle belegt sind.
+# Vorgaben epubli (Q603, #655). Jeder Wert ist am 2026-12-29 an der Quellseite nachgelesen.
+# Nicht belegt und deshalb nicht eingetragen: Formatgrenzen, Rückenbreite, Mindestseitenzahl, eBook-Vorgaben, Metadaten.
+# epubli nimmt nur PDF (keine Word-Dateien); der Beschnittrand von 3 mm wird auf jeder der vier Seiten berechnet.
 plattform: epubli
 name: epubli
-status: ungeprueft
-geprueft: null
+status: geprueft
+geprueft: 2026-12-29
 quellen:
-  - {titel: "epubli: Hilfe zu Buch und eBook", url: "https://www.epubli.com/hilfe"}
+  - {titel: "epubli: PDF drucken lassen", url: "https://www.epubli.com/buch/pdf-drucken-lassen"}
 druck:
+  seiten: {max: 980}
+  beschnitt_mm: 3.0
   bildaufloesung_dpi: 300
   schriften: eingebettet
-  ruecken: nur_rechner
-ebook:
-  format: epub
+  dateigroesse_max_mb: 250
 metadaten: {}

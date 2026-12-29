@@ -1,12 +1,22 @@
-# Vorgaben Tolino Media (Q603, #655): nur eBook (EPUB).
-# STATUS: ungeprueft. Grenzen (Cover, Beschreibung) fehlen, bis sie aus der Quelle belegt sind.
+# Vorgaben Tolino Media (Q603, #655): eBook (EPUB 3) und Printbuch. Jeder Wert ist am 2026-12-29 an den Quellseiten nachgelesen.
+# Nicht belegt und deshalb nicht eingetragen: Titel- und Beschreibungsgrenzen, Seitenzahlen im Druck, Rückenbreite, Pixelgrenze der Bilder im EPUB.
+# eBook-Cover: JPG, RGB, mindestens 1600 px breit im Hochformat, höchstens 5 MB (nur vom Autor an der Datei zu prüfen).
+# Druck: Umschlag mit 3 mm Beschnitt (Paperback) bzw. 17 mm (Hardcover); PDF/X-3, CMYK oder Graustufen; Strichzeichnungen 900 dpi.
 plattform: tolino
 name: Tolino Media
-status: ungeprueft
-geprueft: null
+status: geprueft
+geprueft: 2026-12-29
 quellen:
-  - {titel: "Tolino Media: Hilfe", url: "https://www.tolino-media.de/hilfe"}
+  - {titel: "Tolino Media: eBook-Dateien", url: "https://www.tolino-media.de/hilfe-faq/ebook"}
+  - {titel: "Tolino Media: Printbuch-FAQ", url: "https://www.tolino-media.de/hilfe-faq/printbuch-faq"}
+druck:
+  formate_mm: [[125, 190], [135, 205], [148, 210], [190, 270], [210, 150], [210, 210], [210, 297]]
+  beschnitt_mm: 3.0
+  bildaufloesung_dpi: 300
+  schriften: eingebettet
+  dateigroesse_max_mb: 500
 ebook:
   format: epub
-  isbn: optional
+  version: 3
+  dateigroesse_max_mb: 100
 metadaten: {}

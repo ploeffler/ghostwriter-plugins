@@ -161,6 +161,10 @@ def pruefe_plattform(base, key, vorg, cfg, daten, dateien):
         fm = druck.get('format_mm')
         if fm and not (fm['breite'][0] - 0.2 <= w <= fm['breite'][1] + 0.2 and fm['hoehe'][0] - 0.2 <= h <= fm['hoehe'][1] + 0.2):
             b.f(f'Seitenformat {w:g} × {h:g} mm liegt außerhalb dessen, was {vorg["name"]} druckt')
+        fl = druck.get('formate_mm')
+        if fl and not any(abs(w - a) <= 0.5 and abs(h - c) <= 0.5 for a, c in fl):
+            b.f(f'Seitenformat {w:g} × {h:g} mm gibt es bei {vorg["name"]} nicht (möglich: '
+                + ', '.join(f'{a:g} × {c:g}' for a, c in fl) + ')')
         innen = dateien.get('innen')
         if innen is None:
             b.h('Druck-PDF nicht angegeben; Seitenformat, Seitenzahl, Schriften und Bildauflösung nicht geprüft')
@@ -177,7 +181,10 @@ def pruefe_plattform(base, key, vorg, cfg, daten, dateien):
         elif not Path(epub).is_file():
             b.f(f'EPUB-Datei nicht gefunden: {epub}')
         else:
-            fe, fh, _ = epubpruef.pruefen(epub)
+            _groesse(b, epub, ebook.get('dateigroesse_max_mb'), 'EPUB')
+            fe, fh, info = epubpruef.pruefen(epub)
+            if str(ebook.get('version') or '') and not str(info.get('version') or '').startswith(str(ebook['version'])):
+                b.f(f'{vorg["name"]} verlangt EPUB {ebook["version"]}, die Datei ist EPUB {info.get("version") or "?"}')
             for t in fe:
                 b.f(t)
             for t in fh:
@@ -187,6 +194,11 @@ def pruefe_plattform(base, key, vorg, cfg, daten, dateien):
             'vorgabe': {'status': vorg.get('status'), 'geprueft': str(stand) if stand else None,
                         'quellen': [q.get('url') for q in vorg.get('quellen') or []]},
             'fehler': b.fehler, 'hinweise': b.hinweise}
+
+
+def _groesse(b, path, max_mb, name):
+    if max_mb and Path(path).is_file() and Path(path).stat().st_size > max_mb * 1024 * 1024:
+        b.f(f'{name} ist größer als {max_mb} MB')
 
 
 def _innen(b, path, druck, trim, vorg):
@@ -205,8 +217,12 @@ def _innen(b, path, druck, trim, vorg):
             b.f(f'{seiten} Seiten; {vorg["name"]} verlangt mindestens {s["min"]}')
         if s.get('max') and seiten > s['max']:
             b.f(f'{seiten} Seiten; {vorg["name"]} erlaubt höchstens {s["max"]}')
-        if seiten % 2:
+        t = s.get('teilbar_durch')
+        if t and seiten % t:
+            b.h(f'{seiten} Seiten sind nicht durch {t} teilbar; {vorg["name"]} ergänzt fehlende Seiten')
+        elif not t and seiten % 2:
             b.h(f'Ungerade Seitenzahl ({seiten}); die Plattform ergänzt eine Leerseite oder lehnt ab')
+    _groesse(b, path, druck.get('dateigroesse_max_mb'), 'Druck-PDF')
     if 'breite_mm' in info:
         bl = float(druck.get('beschnitt_mm') or 0)
         w, h = trim
@@ -238,6 +254,7 @@ def _umschlag(b, path, druck, pr, trim, seiten, vorg):
     if m is None:
         b.h('pdfinfo (Poppler) ist nicht installiert; Umschlag nicht gemessen')
         return
+    _groesse(b, path, druck.get('dateigroesse_max_mb'), 'Umschlag-PDF')
     bleed = float(pr.get('bleed_mm', druck.get('beschnitt_mm') or 0))
     if druck.get('beschnitt_mm') and bleed < float(druck['beschnitt_mm']) - 0.05:
         b.f(f'Beschnitt {bleed:g} mm ist kleiner als die verlangten {druck["beschnitt_mm"]:g} mm (print.bleed_mm)')

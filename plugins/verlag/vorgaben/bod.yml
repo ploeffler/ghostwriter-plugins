@@ -1,17 +1,19 @@
-# Vorgaben Books on Demand (Q603, #655).
-# STATUS: ungeprueft (Werte aus dem Bestand im Kern, scripts/build_cover.py, nicht aus der Quelle abgerufen).
+# Vorgaben Books on Demand (Q603, #655). Jeder Wert ist am 2026-12-29 an den Quellseiten nachgelesen.
+# Beschnitt 5 mm gilt nur bei randabfallenden Grafiken; ein älteres Dokument nennt für Hardcover-Buchdecken 17 mm Einschlag.
+# Nicht belegt und deshalb nicht eingetragen: Formatgrenzen, Rückenbreite (nennt der Coverrechner von BoD: print.spine_mm angeben), ISBN-Pflicht, Metadaten.
+# Strichzeichnungen: mindestens 900 dpi, besser 1200 dpi. PDF-Standard: PDF/X-3:2002 empfohlen. Keine Beschnittmarken.
 plattform: bod
 name: Books on Demand (BoD)
-status: ungeprueft
-geprueft: null
+status: geprueft
+geprueft: 2026-12-29
 quellen:
-  - {titel: "BoD: Buch erstellen, Druckdaten und Umschlag", url: "https://www.bod.de/autorenwelt/"}
+  - {titel: "BoD: Buch drucken (Seitenzahl)", url: "https://www.bod.de/buch/buch-drucken"}
+  - {titel: "BoD: Coverberechnung (Schriften, Auflösung, Beschnitt)", url: "https://www.bod.de/coverberechnung-fuer-verlage.html"}
+  - {titel: "BoD-Blog: Beschnittrand", url: "https://blog.bod.de/gestalten/beschnittrand-was-du-beim-buchblock-beachten-musst-damit-alles-zu-sehen-ist/"}
 druck:
+  seiten: {min: 24, max: 900, teilbar_durch: 2}
   beschnitt_mm: 5.0
   bildaufloesung_dpi: 300
   schriften: eingebettet
-  ruecken: nur_rechner   # Rückenbreite nennt nur der BoD-Rechner: print.spine_mm ist Pflicht
-  isbn: erforderlich     # BoD vergibt auf Wunsch eine ISBN
-ebook:
-  format: epub
+  ruecken: nur_rechner
 metadaten: {}

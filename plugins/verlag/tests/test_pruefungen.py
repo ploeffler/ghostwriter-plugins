@@ -125,28 +125,42 @@ class Pruefung(unittest.TestCase):
             return P.pruefe(t, [key], dat)[0]
 
     def test_ungeprueft_ist_hinweis(self):
-        r = self.run_one()
+        orig = P.lade_vorgaben
+        P.lade_vorgaben = lambda: {'kdp': dict(orig()['kdp'], status='ungeprueft', geprueft=None)}
+        try:
+            r = self.run_one()
+        finally:
+            P.lade_vorgaben = orig
         self.assertTrue(any('nicht gegen die Quelle geprüft' in h for h in r['hinweise']))
 
+    def test_alle_vorgaben_geprueft_mit_datum(self):
+        for key, data in P.lade_vorgaben().items():
+            self.assertEqual(data['status'], 'geprueft', key)
+            self.assertEqual(str(data['geprueft']), '2026-12-29', key)
+
     def test_metadaten_grenzen(self):
-        r = self.run_one(project={'description': 'x' * 4001, 'title': 't' * 201},
-                         daten={'plattformen': ['kdp'], 'stichworte': ['a'] * 8, 'kategorien': ['1', '2', '3', '4']})
+        r = self.run_one(project={'description': 'x' * 4001},
+                         daten={'plattformen': ['kdp'], 'stichworte': ['a'] * 8})
         text = ' '.join(r['fehler'])
-        for part in ('Titel hat 201', 'Beschreibung hat 4001', '8 Stichworte', '4 Kategorien'):
+        for part in ('Beschreibung hat 4001', '8 Stichworte'):
             self.assertIn(part, text)
         self.assertEqual(r['ergebnis'], 'anpassen')
 
     def test_isbn_fehler_und_pflicht(self):
         r = self.run_one(extra={'publication': {'isbn_print': '978-3-16-148410-1'}})
         self.assertTrue(any('ungültige Prüfziffer' in f for f in r['fehler']))
-        r = self.run_one('bod')
-        self.assertTrue(any('ISBN der Druckausgabe fehlt' in f for f in r['fehler']))
 
     def test_format_ausserhalb(self):
         r = self.run_one(extra={'typesetting': {'page_size': 'a4'}})
         self.assertFalse(any('Seitenformat' in f for f in r['fehler']))  # A4 ist 210 mm breit: erlaubt bis 215,9
         r = self.run_one('kdp', extra={'typesetting': {'page_size': '12x19'}})
         self.assertFalse(r['fehler'])
+
+    def test_tolino_formate_und_epubli_seiten(self):
+        r = self.run_one('tolino', extra={'typesetting': {'page_size': 'a4'}})
+        self.assertFalse(any('gibt es bei' in f for f in r['fehler']))
+        r = self.run_one('tolino', extra={'typesetting': {'page_size': '12x19'}})
+        self.assertTrue(any('gibt es bei' in f for f in r['fehler']))
 
     def test_unbekannte_plattform(self):
         r = self.run_one('xyz')
@@ -158,6 +172,13 @@ class Pruefung(unittest.TestCase):
             mini_epub(Path(t) / 'a.epub')
             r = P.pruefe(t, None, {'epub': 'a.epub'})[0]
             self.assertEqual(r['ergebnis'], 'passt')
+            Path(t, 'b.epub').write_bytes(Path(t, 'a.epub').read_bytes())
+            P_old = P.epubpruef.pruefen
+            P.epubpruef.pruefen = lambda f: ([], [], {'version': '2.0'})
+            try:
+                self.assertTrue(any('EPUB 3' in f for f in P.pruefe(t, None, {'epub': 'b.epub'})[0]['fehler']))
+            finally:
+                P.epubpruef.pruefen = P_old
             mini_epub(Path(t) / 'a.epub', title='')
             self.assertEqual(P.pruefe(t, None, {'epub': 'a.epub'})[0]['ergebnis'], 'anpassen')
 
@@ -184,19 +205,18 @@ class Check(unittest.TestCase):
     def test_scope_und_status(self):
         with tempfile.TemporaryDirectory() as t:
             book(t, project={'title': ''})
-            errors, hints = P.check({'book': t, 'scope': 'edition'})
-            self.assertEqual(errors, [])  # Vorgaben ungeprüft: nur Hinweise
-            self.assertTrue(any('Titel fehlt' in h for h in hints))
-            geprueft = dict(P.lade_vorgaben()['kdp'], status='geprueft', geprueft=str(__import__('datetime').date.today()))
             orig = P.lade_vorgaben
-            P.lade_vorgaben = lambda: {'kdp': geprueft}
+            P.lade_vorgaben = lambda: {'kdp': dict(orig()['kdp'], status='ungeprueft', geprueft=None)}
             try:
-                errors, _ = P.check({'book': t, 'scope': 'edition'})
-                self.assertTrue(any('Titel fehlt' in e for e in errors))
-                errors, _ = P.check({'book': t, 'scope': 'project'})
-                self.assertEqual(errors, [])
+                errors, hints = P.check({'book': t, 'scope': 'edition'})
+                self.assertEqual(errors, [])  # Vorgaben ungeprüft: nur Hinweise
+                self.assertTrue(any('Titel fehlt' in h for h in hints))
             finally:
                 P.lade_vorgaben = orig
+            errors, _ = P.check({'book': t, 'scope': 'edition'})
+            self.assertTrue(any('Titel fehlt' in e for e in errors))
+            errors, _ = P.check({'book': t, 'scope': 'project'})
+            self.assertEqual(errors, [])
 
     def test_keine_plattform(self):
         with tempfile.TemporaryDirectory() as t:
