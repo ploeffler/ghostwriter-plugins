@@ -154,6 +154,10 @@ Grenzen des Ziels:
 - **HTML im Text** wird als Text übernommen. Tabellen, Listen, Zitate, Links, fett und kursiv werden übertragen.
 - Die Zuordnung liegt **nicht** in einer Datei unter `plugins/publish/`: Seiten und Kategorien werden bei jedem Lauf
   über Slug und Elternseite bzw. Elternkategorie gefunden; `publish.yml` im Kern committet nur `status.yml`.
+- **Adressen** folgen dem Titel: ein geänderter Kapitel- oder Abschnittstitel ergibt einen neuen Slug, die alte Seite
+  kommt in den Papierkorb. Ein Wechsel von `form` oder `depth` ändert die Adressen ebenso.
+- Eine geänderte **Region** beginnt einen neuen Baum; der alte Regionsbaum bleibt stehen und wird von Hand aufgeräumt
+  (der Lauf kennt die frühere Region nicht mehr).
 - Region, Startseite und Menü der WordPress-Installation werden von Hand gepflegt; der Lauf schreibt dort nichts.
 
 ## Neues Ziel anlegen (Q587, Q588)
