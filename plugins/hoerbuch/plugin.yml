@@ -7,7 +7,7 @@ description:
   de: Ein Kapitel oder ausgewählte Abschnitte vorlesen lassen – Lesetext aus dem Manuskript geprüft, einzeln vertont, wiederaufnehmbar, als WAV und MP3 zusammengefügt, mit Messwerten und Lizenzangaben
   en: Have a chapter or selected sections read aloud – read text checked against the manuscript, narrated section by section, resumable, joined into WAV and MP3 with metrics and licence details
 version: 0.1.0
-ghostwriter: ">=2.1"
+ghostwriter: ">=2.2"
 kinds: [instructions, data]
 capabilities:
   chat: [lesetext, kapitel, abschnitte, wortvergleich]

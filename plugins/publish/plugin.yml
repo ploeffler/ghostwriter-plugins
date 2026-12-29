@@ -7,7 +7,7 @@ description:
   de: Die Bibliothek an Ziele ausliefern – je Ziel eigene Konfiguration, eigenes Secret, eigener Status, Probelauf und „Jetzt veröffentlichen“; ein Ziel blockiert die anderen nie.
   en: Deliver the library to targets – each target with its own configuration, secret, status, dry run and “publish now”; one target never blocks the others.
 version: 0.3.0
-ghostwriter: ">=2.1.0"   # Ziele in der plugin.yml und Befehl `library-run` bringt der Kern aus #1329 (v2.2.0)
+ghostwriter: ">=2.2.0"   # braucht `targets` und `library-run` aus dem Kern (#1329, v2.2.0)
 level: library
 kinds: [instructions, data]
 capabilities:
