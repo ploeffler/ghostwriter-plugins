@@ -11,13 +11,13 @@ Plan guide books as units: scaffold, fact sheet, place references, nautical coor
 - **Data:** `plugins/guide/einheiten.yml`, `plugins/guide/plaene.yml`, `plugins/guide/karten.yml` and `plugins/guide/geocoding.yml` in the book.
 - **Coordinates:** conversion between decimal degrees and degrees/decimal minutes (`scripts/koordinaten.py`), notation per profile.
 - **GPX:** waypoints per chapter as GPX 1.1, confirmed positions only, optional GeoJSON (`exports/gpx.py`).
-- **Overview map:** per chapter from the confirmed place positions, OpenStreetMap tiles, licence notice on the map and in `karten.yml`, no AI maps (`scripts/karte.py`).
+- **Overview map:** per chapter from the confirmed place positions, OpenStreetMap tiles, licence notice on the map and in `karten.yml`, AI images only as a sketch (`scripts/karte.py`).
 - **Geocoding:** suggestions from place names via Nominatim, always `position.source: suggested`, printed only after confirmation (`scripts/geocode.py`).
-- **Checks:** place and confirmed coordinate per unit; confirmed position also for place references in the text; source and licence per plan, per map and per generated map; no AI-generated plan; “not for navigation” notice in the imprint and on every plan; no unconfirmed places on maps.
+- **Checks:** place and confirmed coordinate per unit; confirmed position also for place references in the text; source and licence per plan, per map and per generated map; no AI image as plan or map (only as `skizze`); “not for navigation” notice in the imprint and on every plan, optionally as the book-wide declaration `plugins.guide.bildhinweis: true`; no unconfirmed places on maps. Missing or incomplete data are hints during the running check and errors before an edition.
 
 ## Profile
 
-`schemas/profil-revier.yml` describes the fields approach, berths, water depths, supplies, radio channel and formalities. The profile is selected with `plugins.guide.profile` (`revier`, `wandern`, `rad`, `stadt`); `season` adds the season.
+`schemas/profil-revier.yml` describes the fields approach, berths, water depths, supplies, radio channel and formalities. The profile is selected with `plugins.guide.profile` (`revier`, `wandern`, `rad`, `stadt`); `season` adds the season. If the notice “not for navigation” appears in every image of the book, declare it once with `plugins.guide.bildhinweis: true`; that replaces the imprint notice.
 
 ## Coordinates and GPX
 
@@ -63,9 +63,9 @@ The check changes nothing. It runs during the project check and before an editio
 
 [`examples/revier/`](examples/revier/) is a complete synthetic coastal-guide example with chapter 2.2, a place reference, a confirmed test position and all required profile fields. These are format fixtures, not real harbour information. Confirmation applies only to the fixture; the author must confirm real book positions separately. No third-party chart is included.
 
-Required fields from `schemas/profil-revier.yml` are now checked. Mark unknown facts explicitly as unknown rather than inventing them. Missing units and invalid WGS84 values are errors even with `source: confirmed`; GPX and maps exclude invalid positions.
+Required fields from `schemas/profil-revier.yml` are now checked. Mark unknown facts explicitly as unknown rather than inventing them. During the running check and during the plugin update, missing units and invalid WGS84 values are hints; before an edition they are errors. GPX and maps exclude invalid positions. An AI image is allowed as `skizze`, but not as `karte`.
 
-Pending live acceptance: publish `guide-v0.3.1` after approval, enable via the normal book update, create a unit and fact sheet, confirm its documented position as the author, check missing-field/unconfirmed-position/missing-license/AI-chart counterexamples, open exported GPX in a mapping app, generate a map only after network consent, and inspect attribution and “Nicht zur Navigation” in the proof. Peter must confirm the chat and web views. Export goes under `exports/guide/`, never into the manuscript.
+Pending live acceptance: publish `guide-v0.4.0` after approval, enable via the normal book update, create a unit and fact sheet, confirm its documented position as the author, check missing-field/unconfirmed-position/missing-license/AI-map counterexamples (hints during the running check, errors before an edition; an AI `skizze` stays allowed), open exported GPX in a mapping app, generate a map only after network consent, and inspect attribution and “Nicht zur Navigation” in the proof. Peter must confirm the chat and web views. Export goes under `exports/guide/`, never into the manuscript.
 
 Offline tests do not establish live book-update, mapping-app, chat/web or print-proof acceptance. Other profiles, personal area booklets and place cards are outside this MVP.
 
