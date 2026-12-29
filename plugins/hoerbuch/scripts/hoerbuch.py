@@ -364,6 +364,9 @@ def synthesize(engine, text, voice, timeout):
         raise HoerbuchError('Das gelieferte Audio ist kein lesbares WAV') from error
     if not frames:
         raise HoerbuchError('Die Engine hat leeres Audio geliefert')
+    if params[1] != 2:
+        raise HoerbuchError(f'Die Engine liefert {params[1] * 8}-Bit-Audio; erwartet wird 16-Bit-PCM '
+                            '(sonst ließe sich das Audio nicht prüfbar zusammenfügen)')
     return params, frames
 
 
