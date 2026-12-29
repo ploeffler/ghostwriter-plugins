@@ -6,7 +6,7 @@ title: { de: Veröffentlichen, en: Publish }
 description:
   de: Die Bibliothek an Ziele ausliefern – je Ziel eigene Konfiguration, eigenes Secret, eigener Status, Probelauf und „Jetzt veröffentlichen“; ein Ziel blockiert die anderen nie.
   en: Deliver the library to targets – each target with its own configuration, secret, status, dry run and “publish now”; one target never blocks the others.
-version: 0.2.0
+version: 0.3.0
 ghostwriter: ">=2.1.0"   # Ziele in der plugin.yml und Befehl `library-run` bringt der Kern aus #1329 (v2.2.0)
 level: library
 kinds: [instructions, data]
@@ -18,8 +18,8 @@ commands:
 data_levels: [library]
 secrets: [SITE_DEPLOY_KEY, SITE_TOKEN, SFTP_PASSWORD, SFTP_KEY, WP_APP_PASSWORD]   # die letzten drei gehören zu den Folgezielen SFTP (Q587) und WordPress (Q588)
 # Ziele des Plugins (#1329). Jedes Ziel ist eine eigene Datei unter targets/ und bringt sein Feld-Schema mit; der Kern
-# zeigt daraus eine Karte und führt das Ziel über `scripts/plugins.py library-run` aus. SFTP (Q587) kommt als eigene
-# Datei dazu; WordPress (Q588) steht unten.
+# zeigt daraus eine Karte und führt das Ziel über `scripts/plugins.py library-run` aus. SFTP (Q587) und WordPress
+# (Q588) stehen unten.
 targets:
   website:
     title: { de: Website/PWA (GitHub Pages), en: Website/PWA (GitHub Pages) }
@@ -111,3 +111,47 @@ targets:
               form: { type: string, enum: [seiten, beitraege] }
               depth: { type: string, enum: [kapitel, abschnitt, unterabschnitt] }
               numbers: { type: string, enum: [buch, ja, nein] }
+
+  sftp:
+    title: { de: SFTP/FTPS/rsync (Webspace), en: SFTP/FTPS/rsync (web space) }
+    description:
+      de: Baut die Seite aus den freigegebenen Abschnitten und spiegelt sie auf einen Webspace (SFTP, FTPS oder rsync über SSH). Gelöscht wird nur in einem eigenen Ordner, den eine Markierungsdatei von GhostWriter trägt.
+      en: Builds the page from approved sections and mirrors it to a web space (SFTP, FTPS or rsync over SSH). Deletes only inside a GhostWriter-marked folder of its own.
+    script: targets/sftp.py
+    secrets: [SFTP_KEY, SFTP_PASSWORD]   # nur diese beiden sieht das Ziel SFTP
+    fields:
+      type: object
+      additionalProperties: false
+      required: [host, user, path]
+      properties:
+        host:
+          type: string
+          title: Server
+          description: Name oder Adresse des Servers
+        port:
+          type: integer
+          title: Port
+          description: Leer = 22 (SFTP, rsync) bzw. 21 (FTPS)
+          minimum: 1
+          maximum: 65535
+        user:
+          type: string
+          title: Benutzer
+        path:
+          type: string
+          title: Zielordner
+          description: Eigener Ordner auf dem Server, auch Unterordner (z. B. /var/www/seite); leer, „/“, „~“ und „.“ sind gesperrt
+        method:
+          type: string
+          enum: [sftp, ftps, rsync]
+          title: Verfahren
+          description: sftp und rsync brauchen einen Host-Schlüssel; FTPS prüft das Zertifikat
+        host_key:
+          type: string
+          title: Host-Schlüssel
+          description: Zeile des Servers aus known_hosts (Typ und Schlüssel), z. B. aus `ssh-keyscan`; wird immer geprüft
+        secret:
+          type: string
+          enum: [SFTP_KEY, SFTP_PASSWORD]
+          title: Secret-Name
+          description: SFTP_KEY für SFTP und rsync, SFTP_PASSWORD für SFTP und FTPS; der Wert steht nie in der Bibliothek

@@ -9,7 +9,9 @@ eigenen Status, Probelauf und „Jetzt veröffentlichen“. Ein Ziel blockiert d
 
 - **Website/PWA** (dieses Ziel ist gebaut): die freigegebenen Abschnitte als Seite in ein öffentliches Seiten-Repo
   schieben. Dort liegt die fertige Seite ohne Manuskript, ohne nicht freigegebene Inhalte und ohne Bibliotheksdaten.
-- **SFTP/Webspace** und **WordPress** sind eigene Zieldateien (Q587, Q588), ohne dieses Ziel zu ändern; WordPress steht unten.
+- **SFTP/FTPS/rsync** (gebaut): dieselbe freigegebene Seite auf einen eigenen Ordner im Webspace spiegeln, mit
+  `--delete`, aber nur in einem Ordner, den GhostWriter als eigenen erkennt.
+- **WordPress** (gebaut): die freigegebenen Abschnitte per REST-API als Seiten oder Beiträge, unten beschrieben.
 
 Grundsätze:
 
@@ -89,14 +91,43 @@ Programm-Repository läuft er nicht.
 Zustände auf der Karte: **grün** = letzter Lauf in Ordnung, **gelb** = eingerichtet, Voraussetzung fehlt (z. B. Secret
 oder `public.site`), **rot** = Fehler, **grau** = nicht eingeschaltet oder noch kein Lauf.
 
+## Ziel SFTP/FTPS/rsync
+
+Baut wie das Ziel Website/PWA (`scripts/build_site.py`) und spiegelt den Stand mit `lftp` (SFTP, FTPS) oder `rsync`
+über SSH. Felder: Server, Port (leer = 22, FTPS = 21), Benutzer, Zielordner (auch Unterordner), Verfahren, Host-Schlüssel
+und Secret.
+
+Schutz vor fremden Ordnern und Datenverlust:
+
+- **Zielpfad:** voller Pfad ohne `~`; leer, `/`, `.` und Pfade mit `..` sind gesperrt, ebenso Anführungszeichen, `$`,
+  Backtick und `\`. `~` ist gesperrt, weil rsync und ssh es unterschiedlich auflösen – beim Löschen wäre das gefährlich.
+- **Server und Benutzer:** nur Buchstaben, Ziffern, `.`, `_` und `-`; ein führendes `-`, Leerzeichen, `;` oder `!`
+  werden abgelehnt, damit sich keine lftp-Befehle oder ssh-Optionen einschleusen lassen.
+- **Markierung:** Der Bau trägt `.ghostwriter-publish`. Gelöscht wird nur, wenn der Zielordner nachweislich leer ist
+  (auch versteckte Dateien zählen, z. B. `.htaccess`) oder diese Markierung aus einem früheren Lauf trägt. Ein fremder,
+  gefüllter Ordner wird nie angetastet; das Ziel meldet rot. Ein Lesefehler (fehlende Rechte, abgelehnte Anmeldung)
+  gilt ebenfalls als „nicht leer“: dann wird nichts übertragen und nichts gelöscht.
+- **Leerer Bau:** Ohne `index.html` im freigegebenen Bau wird nichts übertragen und nichts gelöscht.
+- **Host-Schlüssel:** wird immer geprüft (`StrictHostKeyChecking=yes`), nie ungefragt angenommen. Zeile aus
+  `ssh-keyscan -p <Port> <Server>` eintragen; ein Fingerabdruck allein reicht nicht. Bei einem Port ungleich 22 gilt
+  der Eintrag `[Server]:Port`.
+- **FTPS:** Port 21 mit erzwungenem TLS (`ftp:ssl-force true`), Port 990 mit implizitem TLS; Zertifikat und Name
+  werden immer geprüft (`ssl:verify-certificate yes`, `ssl:check-hostname yes`).
+- **Passwort:** `lftp` bekommt es über `--env-password` aus `LFTP_PASSWORD`, nie in der Befehlszeile. Mit Schlüssel
+  meldet sich lftp mit leerem Passwort an (`-u Benutzer,`).
+- **Probelauf** (`--dry-run`): listet, was übertragen und gelöscht würde, und ändert nichts.
+
+Die Werkzeuge bringt der Lauf mit (`apt-get install -y lftp rsync openssh-client`); fehlen sie, meldet das Ziel „gelb“.
+
 ## Secrets
 
 | Name | Wofür |
 |---|---|
 | `SITE_TOKEN` | fein abgestufter Token mit Schreibrecht nur im Seiten-Repo |
 | `SITE_DEPLOY_KEY` | Deploy-Key mit Schreibrecht nur im Seiten-Repo (geht vor) |
-| `SFTP_PASSWORD`, `SFTP_KEY` | für das Ziel SFTP/Webspace vorgesehen (Q587), noch nicht verwendet |
-| `WP_APP_PASSWORD` | Anwendungspasswort des WordPress-Benutzers für das Ziel WordPress (Q588) |
+| `SFTP_KEY` | privater SSH-Schlüssel (nur SFTP und rsync); wird in eine Datei mit Recht 600 geschrieben, nie als Argument |
+| `SFTP_PASSWORD` | Passwort für SFTP und FTPS; geht als Umgebungsvariable an `lftp`, nie in die Befehlszeile |
+| `WP_APP_PASSWORD` | Anwendungspasswort des WordPress-Benutzers für das Ziel WordPress |
 
 Beide werden nur an das Ziel weitergegeben, das sie in `plugin.yml` anmeldet; ein gewähltes Secret schließt das andere
 aus. Fehlt beides, meldet das Ziel „gelb“ im Klartext, ohne den Wert oder einen Teil davon zu nennen.
@@ -171,7 +202,8 @@ Grenzen des Ziels:
 
 ## Neues Ziel anlegen (Q587, Q588)
 
-1. `targets/_vorlage.py` nach `targets/<name>.py` kopieren und `run(ctx)` ausfüllen.
+1. `targets/_vorlage.py` nach `targets/<name>.py` kopieren und `run(ctx)` ausfüllen; Aufbau und Schutzregeln zeigen
+   `targets/website.py` und `targets/sftp.py`.
 2. In `plugin.yml` unter `targets:` einen Eintrag mit `title`, `script`, `secrets` und `fields` ergänzen.
 3. Neue Secret-Namen in `plugin.yml` → `secrets` aufnehmen und hier in der Tabelle nennen.
 4. Tests unter `tests/` ergänzen: Probelauf ohne Netz, nur freigegebene Inhalte, keine Secret-Werte in der Ausgabe.

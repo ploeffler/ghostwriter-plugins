@@ -111,8 +111,9 @@ class PluginFormatTest(unittest.TestCase):
         data = yaml.safe_load((PLUGIN / 'plugin.yml').read_text(encoding='utf-8'))
         self.assertEqual(data['level'], 'library')
         self.assertIn('website', data['targets'])
-        self.assertEqual(data['targets']['website']['script'], 'targets/website.py')
-        self.assertTrue(set(data['targets']['website']['secrets']) <= set(data['secrets']))
+        for name, ziel in data['targets'].items():
+            self.assertTrue((PLUGIN / ziel['script']).is_file(), f'{name}: {ziel["script"]} fehlt')
+            self.assertTrue(set(ziel['secrets']) <= set(data['secrets']), f'{name}: Secret nicht angemeldet')
 
     def test_ziel_bringt_feldschema_mit(self):
         data = yaml.safe_load((PLUGIN / 'plugin.yml').read_text(encoding='utf-8'))
