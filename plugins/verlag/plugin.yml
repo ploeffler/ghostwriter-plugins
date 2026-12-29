@@ -4,12 +4,12 @@ title: { de: Verlag und Agentur, en: Publisher and agent package }
 description:
   de: Exposé, Synopsis, Leseprobe, Anschreiben je Empfänger und Autorenvita für Verlage und Agenturen aus dem freigegebenen Buchstand entwerfen; der Autor gibt frei, optional mit Liste der Angeschriebenen.
   en: Draft the expose, synopsis, reading sample, cover letter per recipient and author bio for publishers and agents from the approved book; the author signs off, optionally with a list of recipients contacted.
-version: 0.1.0
+version: 0.2.0
 ghostwriter: ">=1.9.29"
-kinds: [instructions, templates, data]
+kinds: [instructions, templates, data, checks]
 capabilities:
   chat: [expose, synopsis, leseprobe, anschreiben, vita]
-  scripts: [stand, dokumente, freigabe, leseprobe, anschreiben, liste]
+  scripts: [stand, dokumente, freigabe, leseprobe, anschreiben, liste, check]
   network: []
 commands:
   - { de: Verlagspaket, en: Publisher package, short: VP }
@@ -66,3 +66,8 @@ settings:
       maximum: 5000
       title: Zeichen je Normseite
       description: Vorgabe 1800 (Zeichen mit Leerzeichen).
+checks:
+  plattform:
+    title: { de: "Plattformprüfung (KDP, Tolino Media, BoD, epubli)", en: "Platform check (KDP, Tolino Media, BoD, epubli)" }
+    script: pruefungen/plattform.py
+    scopes: [project, edition]

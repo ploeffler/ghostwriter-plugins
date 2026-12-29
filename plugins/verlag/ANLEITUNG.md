@@ -64,4 +64,10 @@ plugins:
 
 **Verlagspaket** (VP): Stand zeigen, fehlende Angaben erfragen, Entwürfe anlegen, zur Freigabe vorlegen.
 
-Ausblick (nicht in 0.1.0): Prüfungen für Selfpublishing-Plattformen liegen in `pruefungen/` und `vorgaben/` (ploeffler/GhostWriter#655).
+## Plattformprüfung (ab 0.2.0)
+
+Prüft Buch und gebaute Dateien einer Auflage gegen KDP, Tolino Media, BoD und epubli: Seitenformat, Beschnitt, Umschlag mit Rücken,
+Schriften, Bildauflösung, EPUB, Metadaten und ISBN. Ergebnis je Plattform „passt“ oder „anpassen“ mit Grund; nichts wird hochgeladen
+oder geändert. Plattformen und Dateien stehen in `plugins/verlag/pruefung.yml`; die Vorgaben liegen als Daten mit Quelle und Prüfdatum
+in `vorgaben/`. Solange eine Vorgabe `status: ungeprueft` trägt, sind alle Befunde nur Hinweise. Aufruf und Felder:
+[pruefungen/README.md](pruefungen/README.md); Herkunft: ploeffler/GhostWriter#655.

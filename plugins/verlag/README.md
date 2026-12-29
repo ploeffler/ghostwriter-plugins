@@ -7,6 +7,6 @@ verschickt und nichts erfunden. Herkunft: [GhostWriter#651](https://github.com/p
 Einschalten im Buch: `plugins: {verlag: {…}}` in `ghostwriter.yml`. Ablauf, Einstellungen und Befehle: [ANLEITUNG.md](ANLEITUNG.md).
 
 Ausgabe: Markdown-Entwürfe (Docs, DOCX, PDF über die Dokument-Werkzeuge des Chats); die Leseprobe als Auftrag für den
-Auszug des Kerns im Buchsatz. Version 0.1.0; Kernversion ab 1.9.29.
+Auszug des Kerns im Buchsatz. Plattformprüfung für KDP, Tolino Media, BoD und epubli: [pruefungen/README.md](pruefungen/README.md). Version 0.2.0; Kernversion ab 1.9.29.
 
 Prüfen: `python scripts/run_tests.py --plugin verlag`.
