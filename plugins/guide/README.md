@@ -11,13 +11,13 @@ Führer-Bücher als Einheiten planen: Gerüst, Steckbrief, Ortsangaben, Seekarte
 - **Daten:** `plugins/guide/einheiten.yml`, `plugins/guide/plaene.yml`, `plugins/guide/karten.yml` und `plugins/guide/geocoding.yml` im Buch.
 - **Koordinaten:** Umrechnung zwischen Dezimalgrad und Grad/Dezimalminuten (`scripts/koordinaten.py`), Schreibweise je Profil.
 - **GPX:** Wegpunkte je Kapitel als GPX 1.1, nur bestätigte Positionen, optional GeoJSON (`exports/gpx.py`).
-- **Übersichtskarte:** je Kapitel aus den bestätigten Ortsfeldern, OpenStreetMap-Kacheln, Lizenznachweis auf der Karte und in `karten.yml`, keine KI-Karten (`scripts/karte.py`).
+- **Übersichtskarte:** je Kapitel aus den bestätigten Ortsfeldern, OpenStreetMap-Kacheln, Lizenznachweis auf der Karte und in `karten.yml`, KI-Bilder nur als Skizze (`scripts/karte.py`).
 - **Geocoding:** Vorschläge aus Ortsnamen über Nominatim, immer `position.source: suggested`, erst nach Bestätigung gedruckt (`scripts/geocode.py`).
-- **Prüfungen:** Ort und bestätigte Koordinate je Einheit; bestätigte Position auch bei Ortsverweisen im Text; Quelle und Lizenz je Plan, je Karte und je erzeugter Karte; kein KI-Plan; Hinweis „nicht zur Navigation“ im Impressum und auf jedem Plan; keine unbestätigten Orte auf Karten.
+- **Prüfungen:** Ort und bestätigte Koordinate je Einheit; bestätigte Position auch bei Ortsverweisen im Text; Quelle und Lizenz je Plan, je Karte und je erzeugter Karte; kein KI-Bild als Plan oder Karte (nur als `skizze`); Hinweis „nicht zur Navigation“ im Impressum und auf jedem Plan, wahlweise als einmalige Erklärung `plugins.guide.bildhinweis: true`; keine unbestätigten Orte auf Karten. Fehlende oder unvollständige Angaben sind in der laufenden Prüfung Hinweise und vor einer Auflage Fehler.
 
 ## Profil
 
-`schemas/profil-revier.yml` beschreibt die Felder Ansteuerung, Liegeplätze, Wassertiefen, Versorgung, Funkkanal und Formalitäten. Das Profil wird über `plugins.guide.profile` gewählt (`revier`, `wandern`, `rad`, `stadt`); `season` ergänzt die Saison.
+`schemas/profil-revier.yml` beschreibt die Felder Ansteuerung, Liegeplätze, Wassertiefen, Versorgung, Funkkanal und Formalitäten. Das Profil wird über `plugins.guide.profile` gewählt (`revier`, `wandern`, `rad`, `stadt`); `season` ergänzt die Saison. Steht der Hinweis „nicht zur Navigation“ in jedem Bild des Buchs, erklärt das `plugins.guide.bildhinweis: true` einmal für das Buch; damit entfällt der Impressums-Hinweis.
 
 ## Koordinaten und GPX
 
@@ -70,13 +70,13 @@ python3 scripts/plugins.py export guide/gpx <buch>
 python3 scripts/validate_project.py <buch>
 ```
 
-Für ein vorhandenes Revier-Buch sind die in `schemas/profil-revier.yml` als erforderlich markierten Angaben jetzt tatsächlich Pflicht; unbekannte Tatsachen ausdrücklich als unbekannt kennzeichnen, keine Werte erfinden. Fehlende Einheiten sind ein Fehler, ungültige WGS84-Werte auch bei `source: confirmed` gesperrt. GPX und Karte lassen ungültige Positionen aus.
+Für ein vorhandenes Revier-Buch sind die in `schemas/profil-revier.yml` als erforderlich markierten Angaben jetzt tatsächlich Pflicht; unbekannte Tatsachen ausdrücklich als unbekannt kennzeichnen, keine Werte erfinden. In der laufenden Prüfung und beim Einspielen sind fehlende Einheiten und ungültige WGS84-Werte Hinweise, vor einer Auflage Fehler; GPX und Karte lassen ungültige Positionen aus. Ein KI-Bild ist als `skizze` zulässig, als `karte` ein Fehler.
 
 Vor Veröffentlichung am Testbuch prüfen (noch keine bestätigte Live-Abnahme):
 
-1. Nach Freigabe und Tag `guide-v0.3.1` Plugin über den normalen Updateweg einschalten; im Chat und in der Web-App Beschreibung und Einheit öffnen.
+1. Nach Freigabe und Tag `guide-v0.4.0` Plugin über den normalen Updateweg einschalten; im Chat und in der Web-App Beschreibung und Einheit öffnen.
 2. Kapitel 2.2 mit Gerüst und Steckbrief anlegen, belegte Daten übernehmen; Ortsposition nur vom Autor bestätigen lassen.
-3. Pflichtangabe entfernen, Position unbestätigt setzen, Lizenz entfernen und KI-Plan eintragen: jeweils Fehler; danach gültigen Stand wiederherstellen.
+3. Pflichtangabe entfernen, Position unbestätigt setzen, Lizenz entfernen und KI-Bild als `karte` eintragen: in der laufenden Prüfung Hinweise, vor einer Auflage Fehler; KI-Bild als `skizze` bleibt zulässig; danach gültigen Stand wiederherstellen.
 4. GPX je Kapitel exportieren, Reihenfolge und Koordinaten in einer Karten-App ansehen. Export schreibt nur `exports/guide/`, nicht das Manuskript.
 5. Karte erst nach eigener Netzfreigabe erstellen; Quellenzeile und „Nicht zur Navigation“ auf Karte und Probedruck prüfen. Peter bestätigt Chat-/Web-Ansicht.
 

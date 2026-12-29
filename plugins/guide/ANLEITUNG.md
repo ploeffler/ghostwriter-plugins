@@ -45,7 +45,7 @@ Lege Pläne und Karten unter `plugins/guide/plaene.yml` ab:
 ```yaml
 plaene:
   - titel: Karte Triest
-    art: karte            # plan (Vorgabe) oder karte
+    art: karte            # plan (Vorgabe), karte oder skizze
     pfad: plaene/triest.svg
     quelle: OpenStreetMap
     lizenz: CC BY-SA 4.0
@@ -53,11 +53,11 @@ plaene:
     hinweis: Nicht zur Navigation.
 ```
 
-Jeder Plan und jede Karte braucht Quelle und Lizenz. `ai_generated: true` ist ein Fehler. Auf jedem Plan und im Impressum steht der Hinweis „nicht zur Navigation“; im Impressum genügt `publication.rights` oder eine Datei `plugins/guide/impressum.md`.
+Jeder Plan und jede Karte braucht Quelle und Lizenz. Ein KI-erzeugtes Bild ist nur als `skizze` zulässig (`ai_generated: true`); als `plan` oder `karte` ist es ein Fehler. Eine Skizze braucht Quelle und Lizenz nicht. Auf jedem Plan, jeder Karte und jeder Skizze steht der Hinweis „nicht zur Navigation“; im Impressum genügt `publication.rights`, eine Datei `plugins/guide/impressum.md` oder die einmalige Erklärung `plugins.guide.bildhinweis: true` (der Hinweis steht in jedem Bild).
 
 ## Übersichtskarte je Kapitel
 
-Die Karte entsteht aus den bestätigten Positionen der Orte, die im Kapitel vorkommen (dieselbe Auswahl wie beim GPX-Export). Grundlage sind OpenStreetMap-Kacheln; jede Karte trägt „© OpenStreetMap contributors · ODbL 1.0“ und „Nicht zur Navigation.“. Keine KI-Karten.
+Die Karte entsteht aus den bestätigten Positionen der Orte, die im Kapitel vorkommen (dieselbe Auswahl wie beim GPX-Export). Grundlage sind OpenStreetMap-Kacheln; jede Karte trägt „© OpenStreetMap contributors · ODbL 1.0“ und „Nicht zur Navigation.“. KI-Bilder sind nur als Skizze zulässig, nicht als Karte.
 
 1. Netz im Buch freigeben: `plugins.guide.network: true` (siehe „Netzfreigabe“).
 2. Probe: `python3 .ghostwriter/plugins/guide/scripts/karte.py <buch> --probe`
@@ -112,11 +112,11 @@ Die Prüfung läuft bei der Projektprüfung und vor einer Auflage:
 python3 scripts/validate_project.py <buch>
 ```
 
-Sie meldet fehlende Einheiten, fehlende Pflichtfelder des Revier-Profils, ungültige WGS84-Werte und fehlende oder unbestätigte Koordinaten (auch bei Ortsverweisen im Text), fehlende Quellen und Lizenzen bei Plänen, Karten und erzeugten Karten (`karten.yml`), KI-Pläne, unbestätigte Orte auf Karten und den fehlenden Navigationshinweis. Geocoding-Vorschläge erscheinen als Hinweis, nicht als Fehler. Sie ändert nichts.
+Sie meldet fehlende Einheiten, fehlende Pflichtfelder des Revier-Profils, ungültige WGS84-Werte und fehlende oder unbestätigte Koordinaten (auch bei Ortsverweisen im Text), fehlende Quellen und Lizenzen bei Plänen, Karten und erzeugten Karten (`karten.yml`), KI-Bilder als Plan oder Karte, unbestätigte Orte auf Karten und den fehlenden Navigationshinweis. In der laufenden Prüfung und beim Einspielen in ein Bestandsbuch sind diese Befunde Hinweise, damit das Update nicht scheitert; vor einer Auflage sind sie Fehler. Ein KI-Bild als `skizze` ist zulässig. Geocoding-Vorschläge erscheinen immer als Hinweis. Sie ändert nichts.
 
 ## Grenzen
 
-Kein Netz ohne Freigabe (`plugins.guide.network: true`), keine KI-Karten, keine Navigation. Karten sind Übersichten aus OpenStreetMap-Daten (ODbL 1.0), keine Seekarten; die OpenStreetMap-Kacheln werden sparsam abgerufen. Koordinaten, GPX-Dateien, Karten und Pläne sind Angaben für ein Buch, nicht für die Steuerung eines Boots. Die GPX-Dateien enthalten Wegpunkte, keine Routen oder Tracks und keine Abbiegehinweise.
+Kein Netz ohne Freigabe (`plugins.guide.network: true`), KI-Bilder nur als Skizze (keine KI-Karten), keine Navigation. Karten sind Übersichten aus OpenStreetMap-Daten (ODbL 1.0), keine Seekarten; die OpenStreetMap-Kacheln werden sparsam abgerufen. Koordinaten, GPX-Dateien, Karten und Pläne sind Angaben für ein Buch, nicht für die Steuerung eines Boots. Die GPX-Dateien enthalten Wegpunkte, keine Routen oder Tracks und keine Abbiegehinweise.
 
 ---
 Entwickelt mit Unterstützung von Claude (Anthropic)

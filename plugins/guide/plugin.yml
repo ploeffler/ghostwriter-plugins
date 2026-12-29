@@ -6,7 +6,7 @@ title: { de: Guide, en: Guide }
 description:
   de: Führer-Bücher als Einheiten planen, mit Steckbrief, Ortsangaben, Seekarten-Koordinaten, GPX, Übersichtskarten und Geocoding-Vorschlägen.
   en: Plan guide books as units, with fact sheets, place references, nautical coordinates, GPX, overview maps and geocoding suggestions.
-version: 0.3.1
+version: 0.4.0
 ghostwriter: ">=1.9"
 requires_core: [subsections, place_coordinates]
 kinds: [instructions, templates, data, checks, exports]
@@ -29,6 +29,10 @@ settings:
       type: string
       enum: [ganzjährig, frühjahr, sommer, herbst, winter]
       description: Saison, für die der Führer gedacht ist (Vorgabe ganzjährig)
+    bildhinweis:
+      type: boolean
+      title: Hinweis im Bild
+      description: Der Hinweis „nicht zur Navigation“ steht in jedem Bild des Buchs; das erfüllt den Impressums-Hinweis (Vorgabe false).
     network:
       type: boolean
       description: Netzfreigabe für Karten (OpenStreetMap-Kacheln) und Geocoding (Nominatim); Vorgabe false

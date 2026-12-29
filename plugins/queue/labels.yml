@@ -1,0 +1,20 @@
+# Labels der Auftrags-Queue (Q589, #835). Angelegt mit `queue_tools.py labels --apply`.
+labels:
+  - name: gw-queue
+    color: "5319e7"
+    description: Die erzeugte Queue-Tabelle des Buchs; genau ein offenes Issue je Buch
+  - name: gw-auftrag
+    color: "1d76db"
+    description: Ein Auftrag an das Buch (Vorlage „Auftrag (Auftrags-Queue)“)
+  - name: "gw:bereit"
+    color: "0e8a16"
+    description: Darf starten; setzt nur der Eigentümer oder eine freigabeberechtigte Person
+  - name: "gw:in-arbeit"
+    color: "fbca04"
+    description: Die Sitzung hat den Auftrag übernommen
+  - name: "gw:uebergabe"
+    color: "c2e0c6"
+    description: Übergabe liegt als Kommentar vor (Branch, PR, Prüfungen, nächster Schritt)
+  - name: "gw:wartet-budget"
+    color: "d93f0b"
+    description: Pausiert wegen Actions- oder KI-Budget; startet, wenn wieder Luft ist
