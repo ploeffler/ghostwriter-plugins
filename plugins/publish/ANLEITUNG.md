@@ -99,13 +99,22 @@ und Secret.
 
 Schutz vor fremden Ordnern und Datenverlust:
 
-- **Zielpfad:** leer, `/`, `~`, `.` und Pfade mit `..` sind gesperrt, ebenso Anführungszeichen, `$`, Backtick und `\`.
-- **Markierung:** Der Bau trägt `.ghostwriter-publish`. Gelöscht wird nur, wenn der Zielordner leer ist oder diese
-  Markierung aus einem früheren Lauf trägt. Ein fremder, gefüllter Ordner wird nie angetastet; das Ziel meldet rot.
+- **Zielpfad:** voller Pfad ohne `~`; leer, `/`, `.` und Pfade mit `..` sind gesperrt, ebenso Anführungszeichen, `$`,
+  Backtick und `\`. `~` ist gesperrt, weil rsync und ssh es unterschiedlich auflösen – beim Löschen wäre das gefährlich.
+- **Server und Benutzer:** nur Buchstaben, Ziffern, `.`, `_` und `-`; ein führendes `-`, Leerzeichen, `;` oder `!`
+  werden abgelehnt, damit sich keine lftp-Befehle oder ssh-Optionen einschleusen lassen.
+- **Markierung:** Der Bau trägt `.ghostwriter-publish`. Gelöscht wird nur, wenn der Zielordner nachweislich leer ist
+  (auch versteckte Dateien zählen, z. B. `.htaccess`) oder diese Markierung aus einem früheren Lauf trägt. Ein fremder,
+  gefüllter Ordner wird nie angetastet; das Ziel meldet rot. Ein Lesefehler (fehlende Rechte, abgelehnte Anmeldung)
+  gilt ebenfalls als „nicht leer“: dann wird nichts übertragen und nichts gelöscht.
 - **Leerer Bau:** Ohne `index.html` im freigegebenen Bau wird nichts übertragen und nichts gelöscht.
 - **Host-Schlüssel:** wird immer geprüft (`StrictHostKeyChecking=yes`), nie ungefragt angenommen. Zeile aus
-  `ssh-keyscan <Server>` eintragen; ein Fingerabdruck allein reicht nicht.
-- **FTPS:** Zertifikat und Name werden geprüft (`set ssl:verify-certificate yes`, `set ssl:check-hostname yes`).
+  `ssh-keyscan -p <Port> <Server>` eintragen; ein Fingerabdruck allein reicht nicht. Bei einem Port ungleich 22 gilt
+  der Eintrag `[Server]:Port`.
+- **FTPS:** Port 21 mit erzwungenem TLS (`ftp:ssl-force true`), Port 990 mit implizitem TLS; Zertifikat und Name
+  werden immer geprüft (`ssl:verify-certificate yes`, `ssl:check-hostname yes`).
+- **Passwort:** `lftp` bekommt es über `--env-password` aus `LFTP_PASSWORD`, nie in der Befehlszeile. Mit Schlüssel
+  meldet sich lftp mit leerem Passwort an (`-u Benutzer,`).
 - **Probelauf** (`--dry-run`): listet, was übertragen und gelöscht würde, und ändert nichts.
 
 Die Werkzeuge bringt der Lauf mit (`apt-get install -y lftp rsync openssh-client`); fehlen sie, meldet das Ziel „gelb“.

@@ -4,9 +4,9 @@ Gebaut wird mit dem Kern (`scripts/build_site.py`) wie beim Ziel Website/PWA: nu
 Schlüssel, kein Manuskript außerhalb der Freigabe. Ohne `publish: true` in `site-status.json` wird nichts übertragen.
 
 Übertragen und abgeglichen wird mit erprobten Werkzeugen: `lftp` für SFTP und FTPS, `rsync` für rsync über SSH.
-Ein Lauf spiegelt den Stand (Option `--delete`), damit ein nicht mehr freigegebenes Buch verschwindet. Gelöscht wird
-nur, wenn der Zielordner leer ist oder die Markierungsdatei `.ghostwriter-publish` aus einem früheren Lauf trägt –
-so bleibt ein fremder Ordner unangetastet.
+Ein Lauf spiegelt den Stand (`--delete`), damit ein nicht mehr freigegebenes Buch verschwindet. Gelöscht wird nur,
+wenn der Zielordner nachweislich leer ist oder die Markierungsdatei `.ghostwriter-publish` aus einem früheren Lauf
+trägt. Jeder andere Zustand – auch ein Lesefehler – gilt als „fremder Ordner“ und führt zum Abbruch ohne Löschen.
 
 Konfiguration (assistant.yml → plugins.publish.config.targets.sftp): host, port, user, path, method, host_key, secret.
 Secrets (nur als Umgebungsvariable, nie in der Befehlszeile): SFTP_PASSWORD oder SFTP_KEY.
@@ -27,6 +27,9 @@ VERFAHREN = ("sftp", "ftps", "rsync")
 SCHLUESSEL_TYPEN = ("ssh-rsa", "ssh-ed25519", "ssh-dss", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384",
                     "ecdsa-sha2-nistp521", "sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com")
 VERBOTEN = ("'", '"', "`", "$", "\\", "\n", "\r", "\0")
+HOST_MUSTER = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
+BENUTZER_MUSTER = re.compile(r"^[A-Za-z0-9._][A-Za-z0-9._-]{0,63}$")
+FEHLT = re.compile(r"no such file|not found|cannot find|does not exist", re.I)
 
 
 def _bauen(library, ziel):
@@ -42,21 +45,23 @@ def _bauen(library, ziel):
 
 
 def _pfad(cfg):
-    """Zielordner prüfen: nicht leer, nicht „/“, „~“ oder „.“, kein „..“, keine Zeichen für die Befehlszeile.
-    Gibt (Pfad, Fehlertext) zurück."""
+    """Zielordner prüfen: voller Pfad ohne „~“, nicht „/“, „.“ oder „..“, nicht zu kurz, keine Zeichen für die
+    Befehlszeile. „~“ ist gesperrt, weil rsync und ssh es unterschiedlich auflösen (Gefahr beim Löschen)."""
     roh = str(cfg.get("path") or "").strip()
     if not roh:
         return None, "Zielordner fehlt: Feld „Zielordner“ ausfüllen (auch Unterordner erlaubt)."
     if any(z in roh for z in VERBOTEN):
         return None, "Der Zielordner enthält Zeichen, die nicht erlaubt sind (Anführungszeichen, $, Backtick, \\)."
+    if "~" in roh:
+        return None, ("Der Zielordner muss ein voller Pfad ohne „~“ sein (z. B. /var/www/seite): rsync und ssh "
+                      "lösen „~“ unterschiedlich auf, das wäre beim Abgleich mit Löschen gefährlich.")
     teile = [t for t in roh.replace("\\", "/").split("/") if t not in ("", ".")]
     if any(t == ".." for t in teile):
         return None, "Der Zielordner darf kein „..“ enthalten."
-    if not teile or teile == ["~"]:
-        return None, "Der Zielordner darf nicht leer, „/“, „~“ oder „.“ sein: einen Ordner angeben, z. B. /var/www/seite."
-    namen = [t for t in teile if t != "~"]
-    if not namen or sum(len(t) for t in namen) < 2:
-        return None, "Der Zielordner ist zu kurz: einen eigenen Ordner angeben, nicht „/a“ oder „~“."
+    if not teile:
+        return None, "Der Zielordner darf nicht leer, „/“, „~“ oder „.“ sein: einen eigenen Ordner angeben."
+    if sum(len(t) for t in teile) < 2:
+        return None, "Der Zielordner ist zu kurz: einen eigenen Ordner angeben, nicht „/a“."
     return roh.rstrip("/") or roh, ""
 
 
@@ -65,16 +70,18 @@ def _verfahren(cfg):
     return wert if wert in VERFAHREN else None
 
 
-def _port(cfg):
+def _port(cfg, verfahren):
+    vorgabe = 21 if verfahren == "ftps" else 22
     try:
-        port = int(cfg.get("port") or (22 if str(cfg.get("method") or "sftp") != "ftps" else 21))
+        port = int(cfg.get("port") or vorgabe)
     except (TypeError, ValueError):
         return None
     return port if 1 <= port <= 65535 else None
 
 
-def _host_key(cfg, host):
-    """Zeile für known_hosts bauen. Geprüft wird immer (StrictHostKeyChecking=yes), nie ungefragt angenommen."""
+def _host_eintrag(cfg, host, port):
+    """Zeile für known_hosts bauen: Host-Spalte auf `host` bzw. `[host]:port` setzen, Schlüssel unverändert.
+    Geprüft wird immer (StrictHostKeyChecking=yes), nie ungefragt angenommen."""
     wert = str(cfg.get("host_key") or "").strip()
     if not wert:
         return None, ("Host-Schlüssel fehlt: die Zeile des Servers aus known_hosts eintragen, damit die Verbindung "
@@ -82,16 +89,25 @@ def _host_key(cfg, host):
     teile = wert.split()
     if teile[0].upper().startswith("SHA256:") or teile[0].startswith("MD5:"):
         return None, ("Host-Schlüssel als Zeile aus known_hosts eintragen (Typ und Schlüssel), nicht als "
-                      "Fingerabdruck: `ssh-keyscan <Server>` zeigt die Zeile.")
-    if len(teile) < 2:
-        return None, "Host-Schlüssel ist unvollständig: Zeile aus known_hosts eintragen (Typ und Schlüssel)."
+                      "Fingerabdruck: `ssh-keyscan -p <Port> <Server>` zeigt die Zeile.")
+    muster = host if port == 22 else f"[{host}]:{port}"
     if teile[0] in SCHLUESSEL_TYPEN:
-        return f"{host} {wert}", ""
-    return wert, ""
+        return f"{muster} {wert}", ""
+    if len(teile) < 3:
+        return None, "Host-Schlüssel ist unvollständig: Zeile aus known_hosts eintragen (Typ und Schlüssel)."
+    return f"{muster} {' '.join(teile[1:])}", ""
+
+
+def _known_hosts_datei(home, eintrag):
+    """Eintrag in eine eigene known_hosts-Datei schreiben (Recht 600) und den Pfad zurückgeben."""
+    pfad = Path(home) / "known_hosts"
+    pfad.write_text(eintrag + "\n", encoding="utf-8")
+    os.chmod(pfad, 0o600)
+    return str(pfad)
 
 
 def _secret(cfg, env):
-    """Gewähltes Secret und seinen Wert; ohne Auswahl das erste vorhandene. Nie ausgeben."""
+    """Gewähltes Secret und seinen Wert; ohne Auswahl das erste vorhandene. Der Wert wird nie ausgegeben."""
     gewaehlt = str(cfg.get("secret") or "").strip()
     if gewaehlt:
         return (gewaehlt, env.get(gewaehlt)) if env.get(gewaehlt) else (None, None)
@@ -122,7 +138,7 @@ def _lauf(args, env, timeout=1800):
 
 
 def _q(wert):
-    return '"' + str(wert).replace('"', '') + '"'
+    return '"' + str(wert).replace('"', "") + '"'
 
 
 def _ssh_optionen(keyfile, known_hosts):
@@ -142,15 +158,16 @@ def _lftp_basis(cfg, verfahren, port, user, keyfile, known_hosts):
     else:
         cmds += ["set ftp:ssl-force true", "set ftp:ssl-protect-data true",
                  "set ssl:verify-certificate yes", "set ssl:check-hostname yes"]
-        url = f"ftps://{cfg['host']}:{port}"
-    cmds.append(f"open -u {user} {url}")
+        url = f"ftps://{cfg['host']}:{port}" if port == 990 else f"ftp://{cfg['host']}:{port}"
+    if keyfile:
+        cmds.append(f"open -u {user}, {url}")
+    else:
+        cmds.append(f"open --env-password -u {user} {url}")
     return cmds
 
 
-def _lftp_mirror(cfg, verfahren, port, user, keyfile, known_hosts, lokal, fern, dry, delete):
-    mirror = ["mirror", "--reverse", "--verbose"]
-    if delete:
-        mirror.append("--delete")
+def _lftp_mirror(cfg, verfahren, port, user, keyfile, known_hosts, lokal, fern, dry):
+    mirror = ["mirror", "--reverse", "--verbose", "--delete"]
     if dry:
         mirror.append("--dry-run")
     mirror += [_q(lokal), _q(fern)]
@@ -159,54 +176,75 @@ def _lftp_mirror(cfg, verfahren, port, user, keyfile, known_hosts, lokal, fern, 
 
 
 def _lftp_cls(cfg, verfahren, port, user, keyfile, known_hosts, fern):
-    cmds = _lftp_basis(cfg, verfahren, port, user, keyfile, known_hosts) + [f"cls -1 -- {_q(fern)}"]
+    cmds = _lftp_basis(cfg, verfahren, port, user, keyfile, known_hosts) + [f"cls -1 -a -- {_q(fern)}"]
     return ["lftp", "-c", "; ".join(cmds)]
 
 
-def _rsync(cfg, port, user, keyfile, known_hosts, lokal, fern, dry, delete):
+def _rsync(cfg, port, user, keyfile, known_hosts, lokal, fern, dry):
     ssh = ["ssh", "-p", str(port)] + _ssh_optionen(keyfile, known_hosts)
-    args = ["rsync", "-a", "--itemize-changes"]
-    if delete:
-        args.append("--delete")
+    args = ["rsync", "-a", "--itemize-changes", "--delete"]
     if dry:
         args.append("--dry-run")
     args += ["-e", " ".join(ssh), f"{lokal.rstrip('/')}/", f"{user}@{cfg['host']}:{fern.rstrip('/')}/"]
     return args
 
 
-def _ssh_pruefen(cfg, port, user, keyfile, known_hosts, fern, env):
-    """Markierung und Inhalt des Zielordners über SSH prüfen (nur rsync-Verfahren)."""
-    ziel = f"{fern}/"
-    befehl = f"test -f {_q(ziel + MARKER)} && echo MARKER; ls -A {_q(ziel)} 2>/dev/null | head -5"
+def _sicht(fern):
+    """Fernbefehl, der Markierung, Ordner und Inhalt meldet – ohne Fehler zu verschlucken.
+    Ausgabe: MARKER (Markierung da), DIR (Ordner da), NODIR (Ordner fehlt), danach je Zeile ein Name."""
+    return (f"if [ -f {_q(fern + '/' + MARKER)} ]; then echo MARKER; fi; "
+            f"if [ -d {_q(fern)} ]; then echo DIR; ls -A {_q(fern)}; else echo NODIR; fi")
+
+
+def _ssh_sicht(cfg, port, user, keyfile, known_hosts, fern, env):
     return _lauf(["ssh", "-p", str(port)] + _ssh_optionen(keyfile, known_hosts)
-                 + [f"{user}@{cfg['host']}", befehl], env)
+                 + [f"{user}@{cfg['host']}", _sicht(fern)], env)
 
 
-FEHLT = re.compile(r"no such file|not found|550 |cannot find", re.I)
+def _namen(text):
+    """Einträge aus einer Auflistung; „.“ und „..“ zählen nicht (lftp zeigt sie mit -a)."""
+    namen = []
+    for zeile in (text or "").splitlines():
+        name = zeile.strip().rstrip("/").split("/")[-1]
+        if name and name not in (".", ".."):
+            namen.append(name)
+    return namen
+
+
+def _lesen_lftp(cfg, verfahren, port, user, keyfile, known_hosts, fern, env):
+    """(Markierung, Inhalt oder None bei Lesefehler, Meldung) für SFTP/FTPS."""
+    code, text = _lauf(_lftp_cls(cfg, verfahren, port, user, keyfile, known_hosts, f"{fern}/{MARKER}"), env)
+    if code is None:
+        return False, None, text
+    markierung = code == 0 and MARKER in _namen(text)
+    code, text = _lauf(_lftp_cls(cfg, verfahren, port, user, keyfile, known_hosts, fern), env)
+    if code is None:
+        return markierung, None, text
+    if code != 0:
+        if FEHLT.search(text or ""):
+            return markierung, [], ""
+        return markierung, None, kuerzen(text)
+    return markierung, _namen(text), ""
+
+
+def _lesen_ssh(cfg, port, user, keyfile, known_hosts, fern, env):
+    """(Markierung, Inhalt oder None bei Lesefehler, Meldung) für rsync über SSH."""
+    code, text = _ssh_sicht(cfg, port, user, keyfile, known_hosts, fern, env)
+    if code is None:
+        return False, None, text
+    zeilen = [z.strip() for z in (text or "").splitlines() if z.strip()]
+    if code != 0 or ("DIR" not in zeilen and "NODIR" not in zeilen):
+        return "MARKER" in zeilen, None, kuerzen(text or f"ssh endete mit {code}")
+    markierung = "MARKER" in zeilen
+    if "NODIR" in zeilen:
+        return markierung, [], ""
+    return markierung, [z for z in zeilen if z not in ("MARKER", "DIR", "NODIR")], ""
 
 
 def _fern_stand(cfg, verfahren, port, user, keyfile, known_hosts, fern, env):
-    """(Markierung vorhanden, Zielordner leer, Meldung) – nur lesend, ohne Schreibzugriff."""
     if verfahren == "rsync":
-        code, text = _ssh_pruefen(cfg, port, user, keyfile, known_hosts, fern, env)
-        if code is None:
-            return False, False, text
-        zeilen = [z.strip() for z in (text or "").splitlines() if z.strip()]
-        markierung = "MARKER" in zeilen
-        if not markierung and code != 0 and not FEHLT.search(text or ""):
-            return False, False, kuerzen(text)
-        return markierung, not [z for z in zeilen if z != "MARKER"], ""
-    code, text = _lauf(_lftp_cls(cfg, verfahren, port, user, keyfile, known_hosts, f"{fern}/{MARKER}"), env)
-    if code is None:
-        return False, False, text
-    if code == 0 and (text or "").strip():
-        return True, False, ""
-    code, text = _lauf(_lftp_cls(cfg, verfahren, port, user, keyfile, known_hosts, fern), env)
-    if code is None:
-        return False, False, text
-    if code != 0:
-        return (False, True, "") if FEHLT.search(text or "") else (False, False, kuerzen(text))
-    return False, not [z for z in (text or "").splitlines() if z.strip()], ""
+        return _lesen_ssh(cfg, port, user, keyfile, known_hosts, fern, env)
+    return _lesen_lftp(cfg, verfahren, port, user, keyfile, known_hosts, fern, env)
 
 
 def _gezaehlt(text, muster):
@@ -222,25 +260,26 @@ def run(ctx):
     cfg = dict(cfg)
     cfg["host"] = str(cfg.get("host") or "").strip()
     user = str(cfg.get("user") or "").strip()
-    if not cfg["host"]:
-        return ergebnis(FEHLER, "Server fehlt: Feld „Server“ ausfüllen.", steps)
-    if not user:
-        return ergebnis(FEHLER, "Benutzer fehlt: Feld „Benutzer“ ausfüllen.", steps)
+    if not HOST_MUSTER.match(cfg["host"]):
+        return ergebnis(FEHLER, "Server fehlt oder ist ungültig: Name oder Adresse ohne Leerzeichen, ; ! oder "
+                                 "Anführungszeichen eintragen.", steps)
+    if not BENUTZER_MUSTER.match(user):
+        return ergebnis(FEHLER, "Benutzer fehlt oder ist ungültig: ohne Leerzeichen, ; ! oder Anführungszeichen.",
+                        steps)
     verfahren = _verfahren(cfg)
     if not verfahren:
         return ergebnis(FEHLER, "Verfahren unbekannt: sftp, ftps oder rsync wählen.", steps)
-    port = _port(cfg)
+    port = _port(cfg, verfahren)
     if not port:
         return ergebnis(FEHLER, "Port ist keine Zahl zwischen 1 und 65535.", steps)
     fern, fehler = _pfad(cfg)
     if not fern:
         return ergebnis(FEHLER, fehler, steps)
+    eintrag = ""
     if verfahren in ("sftp", "rsync"):
-        known_hosts, fehler = _host_key(cfg, cfg["host"])
-        if not known_hosts:
+        eintrag, fehler = _host_eintrag(cfg, cfg["host"], port)
+        if not eintrag:
             return ergebnis(WARNUNG, fehler, steps)
-    else:
-        known_hosts = ""
     secret_name, secret_wert = _secret(cfg, os.environ)
     if not secret_name:
         return ergebnis(WARNUNG, "Kein Secret in der Umgebung: SFTP_KEY (Schlüssel) oder SFTP_PASSWORD (Passwort) "
@@ -250,7 +289,7 @@ def run(ctx):
                                  "SFTP und rsync.", steps)
     if verfahren == "rsync" and secret_name == "SFTP_PASSWORD":
         return ergebnis(WARNUNG, "rsync über SSH braucht SFTP_KEY; ein Passwort geht dabei nicht.", steps)
-    if not shutil.which("lftp") and verfahren != "rsync":
+    if verfahren != "rsync" and not shutil.which("lftp"):
         return ergebnis(WARNUNG, "lftp fehlt im Lauf: `apt-get install -y lftp` (SFTP und FTPS).", steps)
     if verfahren == "rsync" and not (shutil.which("rsync") and shutil.which("ssh")):
         return ergebnis(WARNUNG, "rsync und ssh fehlen im Lauf: `apt-get install -y rsync openssh-client`.", steps)
@@ -270,6 +309,7 @@ def run(ctx):
         (out / MARKER).write_text(MARKER_TEXT, encoding="utf-8")
         steps.append(schritt("Quelle", OK, f"{len(dateien)} Dateien aus dem freigegebenen Bau."))
 
+        known_hosts = _known_hosts_datei(home, eintrag) if eintrag else ""
         if secret_name == "SFTP_KEY":
             keyfile = str(Path(home) / "id_key")
             Path(keyfile).write_text(str(secret_wert).rstrip("\n") + "\n", encoding="utf-8")
@@ -277,20 +317,22 @@ def run(ctx):
         env = _umgebung(home, secret_name, secret_wert)
         ort = f"{cfg['host']}:{fern}"
 
-        markierung, leer, meldung = _fern_stand(cfg, verfahren, port, user, keyfile, known_hosts, fern, env)
-        if meldung:
+        markierung, inhalt, meldung = _fern_stand(cfg, verfahren, port, user, keyfile, known_hosts, fern, env)
+        if inhalt is None:
             steps.append(schritt("Zielordner", FEHLER, meldung))
-            return ergebnis(FEHLER, f"Zielordner {ort} ist nicht lesbar: {meldung}", steps)
-        if not markierung and not leer:
+            return ergebnis(FEHLER, f"Zielordner {ort} ist nicht lesbar: {meldung}. Es wird nichts übertragen und "
+                                    "nichts gelöscht.", steps)
+        if not markierung and inhalt:
             text = (f"Zielordner {ort} ist nicht leer und trägt keine Markierung {MARKER} von GhostWriter: "
                     "es wird nichts gelöscht oder überschrieben. Einen eigenen, leeren Ordner eintragen.")
             steps.append(schritt("Zielordner", FEHLER, text))
             return ergebnis(WARNUNG if not apply else FEHLER, text, steps)
-        steps.append(schritt("Zielordner", OK, f"{ort} " + ("ist leer." if leer else f"trägt {MARKER}.")))
+        steps.append(schritt("Zielordner", OK, f"{ort} " + ("ist leer." if not inhalt else f"trägt {MARKER}.")))
+
         if verfahren == "rsync":
-            args = _rsync(cfg, port, user, keyfile, known_hosts, str(out), fern, not apply, True)
+            args = _rsync(cfg, port, user, keyfile, known_hosts, str(out), fern, not apply)
         else:
-            args = _lftp_mirror(cfg, verfahren, port, user, keyfile, known_hosts, str(out), fern, not apply, True)
+            args = _lftp_mirror(cfg, verfahren, port, user, keyfile, known_hosts, str(out), fern, not apply)
 
         code, text = _lauf(args, env)
         if code is None:
@@ -299,9 +341,10 @@ def run(ctx):
         if code != 0:
             steps.append(schritt("Übertragung", FEHLER, kuerzen(text)))
             return ergebnis(FEHLER, f"{verfahren} endete mit {code}: {kuerzen(text)}", steps)
-        geloescht = _gezaehlt(text, r"^(rm|\*deleting)\b")
+        geloescht = _gezaehlt(text, r"^(rm\b|Removing old file|\*deleting)")
         if apply:
-            message = f"{len(dateien)} Dateien nach {ort} übertragen" + (f", {geloescht} gelöscht." if geloescht else ".")
+            message = (f"{len(dateien)} Dateien nach {ort} übertragen"
+                       + (f", {geloescht} gelöscht." if geloescht else "."))
             steps.append(schritt("Übertragung", OK, message))
             return ergebnis(OK, message, steps)
         zeilen = [z for z in text.splitlines() if z.strip()][:8]

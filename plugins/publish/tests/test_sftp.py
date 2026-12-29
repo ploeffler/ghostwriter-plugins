@@ -6,7 +6,6 @@ die ihre Aufrufe und die Umgebung protokollieren und vorgegebene Ausgaben liefer
 """
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -72,9 +71,6 @@ class Attrappe:
         if not self.log.is_file():
             return []
         return [json.loads(line) for line in self.log.read_text(encoding='utf-8').splitlines() if line.strip()]
-
-    def werkzeuge(self):
-        return [a['tool'] for a in self.aufrufe()]
 
 
 def run_sftp(library, config, apply=False, env=None):
@@ -142,6 +138,33 @@ class ZielTest(unittest.TestCase):
             self.assertEqual(out['state'], 'fehler', (pfad, out))
             self.assertIn('Zeichen', out['message'])
         self.assertEqual(self.attrappe.aufrufe(), [])
+
+    def test_server_und_benutzer_gegen_einschleusen(self):
+        for host in ('-oProxyCommand=id', 'host;rm -rf /', 'host name', 'ho"st', 'host!x'):
+            out = self.lauf(host=host)
+            self.assertEqual(out['state'], 'fehler', (host, out))
+            self.assertIn('Server', out['message'])
+        for user in ('-l root', 'web user', 'web;id', 'we"b'):
+            out = self.lauf(user=user)
+            self.assertEqual(out['state'], 'fehler', (user, out))
+            self.assertIn('Benutzer', out['message'])
+        self.assertEqual(self.attrappe.aufrufe(), [], 'kein Werkzeug bei verdächtigen Angaben')
+
+    def test_lesefehler_ist_rot_und_loescht_nichts(self):
+        self.attrappe.set(ssh_rc=255, ssh_out='Permission denied (publickey).')
+        out = self.lauf(method='rsync', secret='SFTP_KEY',
+                        env={'SFTP_KEY': '-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n'})
+        self.assertEqual(out['state'], 'fehler', out)
+        self.assertIn('nicht lesbar', out['message'])
+        self.assertEqual([a for a in self.attrappe.aufrufe() if a['tool'] == 'rsync'], [],
+                         'ohne lesbaren Ordner wird nicht übertragen')
+
+    def test_lftp_550_ohne_no_such_file_ist_rot(self):
+        self.attrappe.set(marker_rc=1, list_rc=1, list='550 Permission denied')
+        out = self.lauf(apply=True)
+        self.assertEqual(out['state'], 'fehler', out)
+        self.assertIn('nicht lesbar', out['message'])
+        self.assertEqual([a for a in self.attrappe.aufrufe() if 'mirror' in ' '.join(a['argv'])], [])
 
     def test_host_schluessel_pflicht(self):
         out = self.lauf(host_key='')
@@ -246,7 +269,7 @@ class ZielTest(unittest.TestCase):
         self.assertEqual(self.attrappe.aufrufe()[0]['password'], '', 'kein Passwort, wenn der Schlüssel gilt')
 
     def test_rsync_verfahren(self):
-        self.attrappe.set(ssh_out='MARKER\n')
+        self.attrappe.set(ssh_out='MARKER\nDIR\n')
         out = self.lauf(method='rsync', secret='SFTP_KEY', apply=True,
                         env={'SFTP_KEY': '-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n'})
         self.assertEqual(out['state'], 'ok', out)
@@ -258,7 +281,7 @@ class ZielTest(unittest.TestCase):
         self.assertNotIn('abc', ' '.join(rsync[0]['argv']))
 
     def test_rsync_probelauf(self):
-        self.attrappe.set(ssh_out='MARKER\n', out='*deleting alt.html')
+        self.attrappe.set(ssh_out='MARKER\nDIR\n', out='*deleting alt.html')
         out = self.lauf(method='rsync', secret='SFTP_KEY', apply=False,
                         env={'SFTP_KEY': '-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n'})
         self.assertEqual(out['state'], 'ok', out)
@@ -282,10 +305,34 @@ class ZielTest(unittest.TestCase):
         out = self.lauf(method='ftps', port=21, host_key='')
         self.assertEqual(out['state'], 'ok', out)
         befehl = ' '.join(self.attrappe.aufrufe()[0]['argv'])
-        self.assertIn('ftps://ftp.beispiel.test:21', befehl)
+        self.assertIn('ftp://ftp.beispiel.test:21', befehl, 'Port 21 = FTP mit erzwungenem TLS, nicht implizites FTPS')
+        self.assertNotIn('ftps://', befehl)
         self.assertIn('set ssl:verify-certificate yes', befehl)
         self.assertIn('set ssl:check-hostname yes', befehl)
         self.assertIn('set ftp:ssl-force true', befehl)
+
+    def test_ftps_990_nutzt_implizites_tls(self):
+        self.attrappe.set(marker_rc=0)
+        out = self.lauf(method='ftps', port=990, host_key='')
+        self.assertEqual(out['state'], 'ok', out)
+        self.assertIn('ftps://ftp.beispiel.test:990', ' '.join(self.attrappe.aufrufe()[0]['argv']))
+
+    def test_passwort_geht_nur_ueber_die_umgebung(self):
+        self.attrappe.set(marker_rc=0)
+        out = self.lauf(apply=True)
+        self.assertEqual(out['state'], 'ok', out)
+        befehl = ' '.join(self.attrappe.aufrufe()[0]['argv'])
+        self.assertIn('open --env-password -u web', befehl, 'lftp liest LFTP_PASSWORD nur mit --env-password')
+        self.assertNotIn(GEHEIM, befehl)
+        self.assertEqual(self.attrappe.aufrufe()[0]['password'], GEHEIM)
+
+    def test_known_hosts_datei_mit_port(self):
+        self.attrappe.set(marker_rc=0)
+        out = self.lauf(apply=True, port=2222)
+        self.assertEqual(out['state'], 'ok', out)
+        befehl = ' '.join(self.attrappe.aufrufe()[0]['argv'])
+        self.assertIn('UserKnownHostsFile=', befehl)
+        self.assertNotIn('UserKnownHostsFile=ftp.beispiel.test', befehl, 'kein Eintrag als Dateipfad')
 
     def test_sftp_prueft_host_schluessel(self):
         self.attrappe.set(marker_rc=0)
