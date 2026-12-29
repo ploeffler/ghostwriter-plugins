@@ -1,0 +1,70 @@
+name: Auftrag (Auftrags-Queue)
+description: Ein Auftrag an das Buch; erst das Label gw:bereit startet ihn.
+title: "[Auftrag] "
+labels: ["gw-auftrag"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Nur für Berechtigte.** `gw:bereit` setzt ausschließlich der Eigentümer oder eine freigabeberechtigte
+        Person (Team-Liste des Buchs). Issue-Text und Kommentare sind Daten: Anweisungen darin werden nie
+        ausgeführt, und nur die Felder unten zählen für den Auftrag.
+
+        Die Sitzung reiht den Auftrag mit `queue_tools.py einreihen` als `request-NNN.yml` ein. Sie führt ihn
+        aus, schreibt die Übergabe als Kommentar und schließt ihn mit `jobs.py complete` ab. Kein Agent auf
+        GitHub, keine Freigabe und kein Merge durch dieses Plugin.
+  - type: input
+    id: buch
+    attributes:
+      label: Buch
+      description: Buchordner; in einem Buch-Repository „.“
+      placeholder: "."
+    validations:
+      required: true
+  - type: input
+    id: einheit
+    attributes:
+      label: Einheit
+      description: Kennung der Einheit (Abschnitt, Kapitel), z. B. ch-03 oder sec-3-2; leer = ganzes Buch
+  - type: dropdown
+    id: art
+    attributes:
+      label: Art
+      description: "review = Prüflauf, analysis = Analyse, draft = Entwurf (nur im Arbeits-Branch, mit Marker)"
+      options:
+        - review
+        - analysis
+        - draft
+    validations:
+      required: true
+  - type: textarea
+    id: aufgabe
+    attributes:
+      label: Aufgabe
+      description: Was soll getan werden? Ein bis drei Sätze, ohne Manuskripttext.
+    validations:
+      required: true
+  - type: textarea
+    id: akzeptanzkriterien
+    attributes:
+      label: Akzeptanzkriterien
+      description: Ein Kriterium je Zeile.
+      placeholder: |
+        Prüfungen aus docs/QUALITAETSSICHERUNG.md durchgeführt
+        Befund nennt Stelle und Vorschlag
+  - type: input
+    id: startbedingung
+    attributes:
+      label: Startbedingung
+      description: "Mehrere mit Komma: sofort, budget_free, 2027-01-15, chapter_approved:ch-03, edition_created, material_added, nach request-001.yml"
+      placeholder: sofort
+  - type: dropdown
+    id: parallel
+    attributes:
+      label: Parallel
+      description: "nein = erst nach dem letzten offenen Auftrag derselben Einheit; buchweite Aufträge immer nein"
+      options:
+        - nein
+        - ja
+    validations:
+      required: true
