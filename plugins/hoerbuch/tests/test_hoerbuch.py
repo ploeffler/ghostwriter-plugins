@@ -368,6 +368,12 @@ class RunTest(unittest.TestCase):
         report = json.loads((self.out / 'messwerte.json').read_text(encoding='utf-8'))
         self.assertEqual(report['failed'], 1)
 
+    def test_anderes_audioformat_wird_abgelehnt(self):
+        with mock.patch.object(hb, 'synthesize', return_value=((1, 4, 24000), b'\x00' * 10)):
+            code = hb.main(run_args(self.chapter, self.out, 'http://127.0.0.1:8080'))
+        self.assertEqual(code, 1)
+        self.assertFalse((self.out / 'abschnitt-01.wav').exists())
+
     def test_engine_nicht_erreichbar(self):
         code = hb.main(run_args(self.chapter, self.out, 'http://127.0.0.1:9'))
         self.assertEqual(code, 1)
