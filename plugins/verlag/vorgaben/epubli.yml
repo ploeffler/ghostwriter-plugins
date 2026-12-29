@@ -1,0 +1,17 @@
+# Vorgaben epubli (Q603, #655). Jeder Wert ist am 2026-12-29 an der Quellseite nachgelesen.
+# Nicht belegt und deshalb nicht eingetragen: Formatgrenzen, Rückenbreite, Mindestseitenzahl, eBook-Vorgaben, Metadaten.
+# epubli nimmt nur PDF (keine Word-Dateien); der Beschnittrand von 3 mm wird auf jeder der vier Seiten berechnet.
+plattform: epubli
+name: epubli
+status: geprueft
+geprueft: 2026-12-29
+quellen:
+  - {titel: "epubli: PDF drucken lassen", url: "https://www.epubli.com/buch/pdf-drucken-lassen"}
+druck:
+  seiten: {max: 980}
+  beschnitt_mm: 3.0
+  beschnitt_seiten: 4   # auf jeder der vier Seiten (Datei 6 mm breiter und höher)
+  bildaufloesung_dpi: 300
+  schriften: eingebettet
+  dateigroesse_max_mb: 250
+metadaten: {}
