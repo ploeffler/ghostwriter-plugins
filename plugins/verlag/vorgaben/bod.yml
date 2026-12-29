@@ -1,0 +1,17 @@
+# Vorgaben Books on Demand (Q603, #655).
+# STATUS: ungeprueft (Werte aus dem Bestand im Kern, scripts/build_cover.py, nicht aus der Quelle abgerufen).
+plattform: bod
+name: Books on Demand (BoD)
+status: ungeprueft
+geprueft: null
+quellen:
+  - {titel: "BoD: Buch erstellen, Druckdaten und Umschlag", url: "https://www.bod.de/autorenwelt/"}
+druck:
+  beschnitt_mm: 5.0
+  bildaufloesung_dpi: 300
+  schriften: eingebettet
+  ruecken: nur_rechner   # Rückenbreite nennt nur der BoD-Rechner: print.spine_mm ist Pflicht
+  isbn: erforderlich     # BoD vergibt auf Wunsch eine ISBN
+ebook:
+  format: epub
+metadaten: {}

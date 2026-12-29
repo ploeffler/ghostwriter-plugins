@@ -1,0 +1,12 @@
+# Vorgaben Tolino Media (Q603, #655): nur eBook (EPUB).
+# STATUS: ungeprueft. Grenzen (Cover, Beschreibung) fehlen, bis sie aus der Quelle belegt sind.
+plattform: tolino
+name: Tolino Media
+status: ungeprueft
+geprueft: null
+quellen:
+  - {titel: "Tolino Media: Hilfe", url: "https://www.tolino-media.de/hilfe"}
+ebook:
+  format: epub
+  isbn: optional
+metadaten: {}

@@ -1,0 +1,30 @@
+# Vorgaben Amazon KDP (Q603, ghostwriter-plugins/GhostWriter#655).
+# STATUS: ungeprueft. Die Werte stammen aus dem Bestand im Kern (scripts/build_cover.py) und aus Erinnerung,
+# nicht aus einem Abruf der Quelle. Erst nach Abgleich mit den Quellseiten status: geprueft und geprueft: <Datum> setzen.
+plattform: kdp
+name: Amazon KDP
+status: ungeprueft
+geprueft: null
+quellen:
+  - {titel: "KDP: Taschenbuch, Manuskript und Format", url: "https://kdp.amazon.com/de_DE/help/topic/G201834180"}
+  - {titel: "KDP: Taschenbuch-Umschlag", url: "https://kdp.amazon.com/de_DE/help/topic/G201953020"}
+  - {titel: "KDP: eBook-Inhalt und Cover", url: "https://kdp.amazon.com/de_DE/help/topic/G200645690"}
+druck:
+  seiten: {min: 24, max: 828}
+  format_mm: {breite: [101.6, 215.9], hoehe: [152.4, 296.9]}
+  beschnitt_mm: 3.2
+  bildaufloesung_dpi: 300
+  schriften: eingebettet
+  papier_mm_je_seite: {white: 0.0572, cream: 0.0635, premium_color: 0.0596}
+  ruecken_text_ab_seiten: 79
+  umschlag_dpi: 300
+  isbn: optional
+ebook:
+  format: epub
+  isbn: optional
+metadaten:
+  titel_max: 200
+  beschreibung_max: 4000
+  stichworte_max: 7
+  stichwort_laenge_max: 50
+  kategorien_max: 3

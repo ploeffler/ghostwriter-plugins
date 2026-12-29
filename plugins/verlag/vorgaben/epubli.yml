@@ -1,0 +1,15 @@
+# Vorgaben epubli (Q603, #655).
+# STATUS: ungeprueft. Nur die Werte, die für alle Dienste gelten; Maße und Grenzen fehlen, bis sie aus der Quelle belegt sind.
+plattform: epubli
+name: epubli
+status: ungeprueft
+geprueft: null
+quellen:
+  - {titel: "epubli: Hilfe zu Buch und eBook", url: "https://www.epubli.com/hilfe"}
+druck:
+  bildaufloesung_dpi: 300
+  schriften: eingebettet
+  ruecken: nur_rechner
+ebook:
+  format: epub
+metadaten: {}
