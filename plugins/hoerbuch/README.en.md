@@ -59,4 +59,5 @@ The scripts live in the book under `.ghostwriter/plugins/hoerbuch/scripts/`. Det
 - One chapter per run, never the whole book; a deadline and partial runs instead of endless loops.
 - No audio in the repository; the release stays inside the book repository and therefore private while the repository is private.
 - No weights, no voice files, no engine code in the plugin or book repository.
+- The plugin expects 16-bit PCM from the engine (which is what it delivers); any other format aborts instead of joining unusable audio.
 - The word comparison checks words and their order, not pronunciation or emphasis. The listening check stays with a human.
