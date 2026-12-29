@@ -44,9 +44,11 @@ targets:
     announcements: true
 ```
 
-Eigentum: nur eigener Benutzer und eigener Teilbaum; ein belegter Slug bricht mit Meldung ab. Zurückgezogenes kommt in
+Eigentum: nur eigener Benutzer, eigener Teilbaum und Seiten mit dem Hinweis „verwaltet von GhostWriter“; ein belegter
+Slug oder eine von Hand angelegte Seite bricht mit Meldung ab. `public.content` gilt wie auf der Website (`approved`,
+`draft`, `excerpt`, `listing`); `edition` und unbekannte Werte übergeht das Ziel mit Hinweis. Zurückgezogenes kommt in
 den Papierkorb, nie endgültig weg. Bilder im Text werden nicht übertragen, HTML im Text gilt als Text – beides nennt
-der Lauf. Ein Probelauf schreibt nichts.
+der Lauf. Ein Probelauf schreibt nichts und nennt den Papierkorb.
 
 ## Befehle
 

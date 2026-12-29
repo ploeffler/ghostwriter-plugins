@@ -43,7 +43,9 @@ FORMEN = (SEITEN, BEITRAEGE)
 TIEFEN = ("kapitel", "abschnitt", "unterabschnitt")
 NAMESPACE = "refs/remotes/origin"
 JE_ABFRAGE = 100
+MAX_SEITEN = 50
 VERSUCHE = 3
+VERWALTET = "verwaltet von GhostWriter"
 
 
 def slug(text, grenze=80):
@@ -66,9 +68,16 @@ class WpFehler(Exception):
         self.state = state
 
 
+class _KeineWeiterleitung(urllib.request.HTTPRedirectHandler):
+    """Weiterleitungen nicht folgen: urllib schickt den Authorization-Kopf sonst an das neue Ziel."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise WpFehler(f"Die Adresse leitet weiter nach {newurl}; bitte diese Adresse eintragen.", WARNUNG)
+
+
 class Wp:
     """Kleiner REST-Client: nur HTTPS (Ausnahme 127.0.0.1 für Tests), Anwendungspasswort als Basic-Auth,
-    Meldungen ohne Secret, Wiederholung bei 429 und 5xx mit wachsender Wartezeit."""
+    Meldungen ohne Secret, keine Weiterleitungen, Wiederholung bei 429 und 5xx mit wachsender Wartezeit."""
 
     def __init__(self, address, user, password, timeout=30):
         address = str(address or "").strip().rstrip("/")
@@ -83,6 +92,7 @@ class Wp:
         self.kopf = {"Authorization": "Basic " + token, "Content-Type": "application/json",
                      "Accept": "application/json", "User-Agent": "GhostWriter-publish"}
         self.timeout = timeout
+        self.opener = urllib.request.build_opener(_KeineWeiterleitung())
 
     def maskiere(self, text):
         text = str(text or "")
@@ -91,6 +101,10 @@ class Wp:
         return re.sub(r"(?i)basic\s+[A-Za-z0-9+/=]+", "Basic ***", text)
 
     def anfrage(self, method, pfad, params=None, daten=None):
+        return self.anfrage_voll(method, pfad, params, daten)[0]
+
+    def anfrage_voll(self, method, pfad, params=None, daten=None):
+        """Wie `anfrage`, gibt zusätzlich die Antwortköpfe zurück (für `X-WP-TotalPages`)."""
         sauber = {k: v for k, v in (params or {}).items() if v is not None}
         url = self.basis + pfad + (("?" + urllib.parse.urlencode(sauber, doseq=True)) if sauber else "")
         koerper = json.dumps(daten, ensure_ascii=False).encode("utf-8") if daten is not None else None
@@ -98,9 +112,9 @@ class Wp:
         for versuch in range(VERSUCHE):
             req = urllib.request.Request(url, data=koerper, method=method, headers=self.kopf)
             try:
-                with urllib.request.urlopen(req, timeout=self.timeout) as antwort:
+                with self.opener.open(req, timeout=self.timeout) as antwort:
                     roh = antwort.read().decode("utf-8", "replace")
-                    return json.loads(roh) if roh.strip() else {}
+                    return (json.loads(roh) if roh.strip() else {}), dict(antwort.headers)
             except urllib.error.HTTPError as exc:
                 roh = exc.read().decode("utf-8", "replace")[:400]
                 try:
@@ -124,17 +138,31 @@ class Wp:
         raise WpFehler(letzter or "WordPress antwortet nicht.")
 
     def alle(self, pfad, params=None):
-        """Alle Einträge einer Liste; WordPress liefert höchstens 100 je Seite."""
-        out, seite = [], 1
-        while seite <= 20:
-            teil = self.anfrage("GET", pfad, {**(params or {}), "per_page": JE_ABFRAGE, "page": seite})
+        """Alle Einträge einer Liste. WordPress nennt die Seitensumme in `X-WP-TotalPages`; ohne diesen Kopf
+        (fremde REST-Schicht) gilt: eine volle Seite bedeutet eine weitere. Mehr als `MAX_SEITEN` Seiten sind ein
+        Fehler, kein stilles Abschneiden (bei genau 100 Einträgen antwortet WordPress sonst mit 400)."""
+        out, seite, gesamt = [], 1, None
+        while True:
+            teil, kopf = self.anfrage_voll("GET", pfad, {**(params or {}), "per_page": JE_ABFRAGE, "page": seite})
             if not isinstance(teil, list):
-                break
+                return out
             out.extend(teil)
-            if len(teil) < JE_ABFRAGE:
-                break
+            if gesamt is None:
+                roh = str(next((v for k, v in kopf.items() if k.lower() == "x-wp-totalpages"), "") or "").strip()
+                if roh.isdigit():
+                    gesamt = int(roh)
+                    if gesamt > MAX_SEITEN:
+                        raise WpFehler(f"WordPress meldet {gesamt} Seiten; die Obergrenze liegt bei "
+                                       f"{MAX_SEITEN * JE_ABFRAGE} Einträgen. Nichts geändert – bitte den Teilbaum "
+                                       "verkleinern oder die Obergrenze im Programm anheben.")
+            if gesamt is not None:
+                if seite >= gesamt:
+                    return out
+            elif len(teil) < JE_ABFRAGE:
+                return out
+            elif seite >= MAX_SEITEN:
+                raise WpFehler(f"Mehr als {MAX_SEITEN * JE_ABFRAGE} Einträge ohne Seitensumme; nichts geändert.")
             seite += 1
-        return out
 
 
 # ---------------------------------------------------------------- Markdown → HTML (ohne fremde Pakete)
@@ -311,24 +339,37 @@ class Kern:
         self.grenzen = []
 
     def buecher(self):
-        """({buecher}, {weggelassen, unfreigegeben}) aus den Buch-Branches; nur `public.show: true`."""
+        """({buecher}, {weggelassen, unfreigegeben, uebergangen}) aus den Buch-Branches; nur `public.show: true`.
+
+        `public.content` gilt auch hier (build_site.py): `approved` und `draft` = nur abgeschlossene Abschnitte,
+        `excerpt` = dieselbe Auswahl wie die Website (nur das erste Kapitel mit Text), `listing` = nur Buchseite ohne
+        Text. `edition` (Stand der letzten Auflage) kann dieses Ziel nicht sauber lesen und übergeht das Buch; ein
+        unbekannter Wert ebenso. Nie geht der volle Text eines Buchs ohne Freigabe ins Netz."""
         with tempfile.TemporaryDirectory() as work:
             config, entries = self.build_site.discover(self.library, NAMESPACE, work)
             self.konfig = config
-            buecher, weggelassen, unfreigegeben = [], 0, 0
+            buecher, weggelassen, unfreigegeben, uebergangen = [], 0, 0, 0
             for eintrag in entries:
                 base, bcfg = self.assemble.load(eintrag["dir"])
-                if self.build_site.public_block(bcfg).get("show") is not True:
+                pub = self.build_site.public_block(bcfg)
+                if pub.get("show") is not True:
                     weggelassen += 1
                     continue
                 project = bcfg.get("project") or {}
+                titel = project.get("title") or project.get("working_title") or eintrag["slug"]
+                roh = pub.get("content")
+                mode = "approved" if roh in (None, "", "approved", "draft") else str(roh)
+                if mode not in ("approved", "excerpt", "listing"):
+                    self.grenzen.append(f"{titel}: Inhalt „{roh}“ wird nicht veröffentlicht, Buch übergangen")
+                    uebergangen += 1
+                    continue
                 feingliederung = bool(((bcfg.get("structure") or {}).get("subsections")))
-                buch = {"slug": eintrag["slug"],
-                        "title": project.get("title") or project.get("working_title") or eintrag["slug"],
+                buch = {"slug": eintrag["slug"], "title": titel, "mode": mode,
                         "short": str(project.get("description_short") or ""),
                         "description": str(project.get("description") or ""),
                         "numbered": self.number_headings(bcfg), "chapters": []}
-                for ci, chapter in enumerate(((bcfg.get("structure") or {}).get("chapters") or []), start=1):
+                for ci, chapter in (enumerate(((bcfg.get("structure") or {}).get("chapters") or []), start=1)
+                                    if mode != "listing" else ()):
                     try:
                         subtitle, _ = self.assemble.readme_parts(base, chapter)
                     except (OSError, yaml.YAMLError, KeyError):
@@ -350,9 +391,12 @@ class Kern:
                     if sections:
                         buch["chapters"].append({"number": ci, "title": chapter.get("title") or f"Kapitel {ci}",
                                                  "subtitle": subtitle, "sections": sections})
-                if buch["chapters"]:
+                        if mode == "excerpt":   # wie die Website: nur das erste Kapitel mit Text
+                            break
+                if mode == "listing" or buch["chapters"]:
                     buecher.append(buch)
-            return buecher, {"weggelassen": weggelassen, "unfreigegeben": unfreigegeben}
+            return buecher, {"weggelassen": weggelassen, "unfreigegeben": unfreigegeben,
+                             "uebergangen": uebergangen}
 
     def _abschnitt(self, ci, si, section, head, text, feingliederung=False):
         title = head.get("title") or section.get("title") or f"Abschnitt {ci}.{si}"
@@ -421,7 +465,7 @@ class Lauf:
         return f"{number} {title}".strip() if self.nummern(buch) else title
 
     def fuss(self):
-        return f'<p class="gw-verwaltet">verwaltet von GhostWriter ({html.escape(self.region_titel, quote=False)})</p>'
+        return f'<p class="gw-verwaltet">{VERWALTET} ({html.escape(self.region_titel, quote=False)})</p>'
 
     # ---- Seiten
     def seite_finden(self, slug_, parent):
@@ -442,9 +486,12 @@ class Lauf:
             if gefunden.get("author") != self.ich:
                 raise WpFehler(f"Die Seite „{slug_}“ gehört einem anderen Benutzer; der Lauf fasst nur eigene Seiten an.")
             ist = str((gefunden.get("content") or {}).get("raw") or "")
+            if VERWALTET not in ist:
+                raise WpFehler(f"Die Seite „{slug_}“ wurde von Hand angelegt (Hinweis „{VERWALTET}“ fehlt); der Lauf "
+                               "ändert nur eigene verwaltete Seiten.")
             neu = body + self.fuss()
             if hat_kinder:   # das Inhaltsverzeichnis der Elternseite kommt erst nach den Kindern
-                gleich = ist.startswith(body) and "verwaltet von GhostWriter" in ist
+                gleich = ist.startswith(body) and VERWALTET in ist
             else:
                 gleich = ist.strip() == neu.strip()
             if gleich and self._titel_text(gefunden) == titel:
@@ -526,7 +573,11 @@ class Lauf:
             if not (set(gefunden.get("categories") or []) & eigene):
                 raise WpFehler(f"Der Beitrag „{slug_}“ liegt nicht in den eigenen Kategorien; der Lauf fasst nur den "
                                "eigenen Teilbaum an.")
-            if str((gefunden.get("content") or {}).get("raw") or "").strip() == (body + self.fuss()).strip():
+            ist = str((gefunden.get("content") or {}).get("raw") or "")
+            if VERWALTET not in ist:
+                raise WpFehler(f"Der Beitrag „{slug_}“ wurde von Hand angelegt (Hinweis „{VERWALTET}“ fehlt); der Lauf "
+                               "ändert nur eigene verwaltete Beiträge.")
+            if ist.strip() == (body + self.fuss()).strip():
                 self.gleich += 1
                 rec = {"id": gefunden["id"], "link": gefunden.get("link", ""), "created": False, "changed": False}
             else:
@@ -561,22 +612,25 @@ class Lauf:
         slug_ = f"{slug_}-{time.strftime('%Y-%m-%d', time.gmtime())}"
         treffer = self.wp.alle("/posts", {"slug": slug_, "status": "any", "context": "edit"})
         if treffer:
+            inhalt = str((treffer[0].get("content") or {}).get("raw") or "")
             if treffer[0].get("author") != self.ich:
                 raise WpFehler(f"Der Ankündigungsbeitrag „{slug_}“ gehört einem anderen Benutzer; nichts geändert.")
+            if VERWALTET not in inhalt:
+                raise WpFehler(f"Der Ankündigungsbeitrag „{slug_}“ wurde von Hand angelegt (Hinweis „{VERWALTET}“ "
+                               "fehlt); nichts geändert.")
             self.ankuendigung_ids.add(treffer[0]["id"])
             return
         if self.ankuendigung_kat is None:
             region_kat = self.kategorie([self.region_slug], self.region_titel, 0)
             self.ankuendigung_kat = self.kategorie([self.region_slug, "neu"], f"Neu in {self.region_titel}", region_kat)
-        body = f'<p><a href="{html.escape(link, quote=True)}">{html.escape(link, quote=False)}</a></p>'
+        body = f'<p><a href="{html.escape(link, quote=True)}">{html.escape(link, quote=False)}</a></p>' + self.fuss()
         antwort = self.wp.anfrage("POST", "/posts", daten={"title": titel, "slug": slug_, "content": body,
                                                            "status": "publish", "categories": [self.ankuendigung_kat]})
         self.ankuendigung_ids.add(antwort["id"])
 
     # ---- Aufräumen: nur eigener Teilbaum und eigener Benutzer; Papierkorb statt Löschen
     def aufraeumen(self):
-        if not self.apply:
-            return
+        """Zurückgezogenes in den Papierkorb. Im Probelauf zählt der Lauf nur, was hineinkäme (nichts wird geändert)."""
         if self.region_id:
             alle = self.wp.alle("/pages", {"status": "any", "context": "edit"})
             kinder = {}
@@ -588,12 +642,12 @@ class Lauf:
                     if kind.get("author") == self.ich and kind["id"] not in eigene:
                         eigene.add(kind["id"])
                         stapel.append(kind["id"])
-            marker = "verwaltet von GhostWriter"
-            verwaltet = {p["id"]: marker in str((p.get("content") or {}).get("raw") or "") for p in alle}
+            verwaltet = {p["id"]: VERWALTET in str((p.get("content") or {}).get("raw") or "") for p in alle}
             for pid in sorted(eigene - self.seiten_soll):
                 if not verwaltet.get(pid):
                     continue
-                self.wp.anfrage("DELETE", f"/pages/{pid}", params={"force": "false"})
+                if self.apply:
+                    self.wp.anfrage("DELETE", f"/pages/{pid}", params={"force": "false"})
                 self.papierkorb += 1
         kats = self.wp.alle("/categories", {"context": "edit"})
         wurzel = next((k for k in kats if str(k.get("slug")) == self.region_slug and int(k.get("parent") or 0) == 0), None)
@@ -618,10 +672,11 @@ class Lauf:
                 gesehen.add(p["id"])
                 if set(p.get("categories") or []) & neu:
                     continue
-                if "verwaltet von GhostWriter" not in str((p.get("content") or {}).get("raw") or ""):
+                if VERWALTET not in str((p.get("content") or {}).get("raw") or ""):
                     continue
                 if p["id"] not in self.beitrag_ids:
-                    self.wp.anfrage("DELETE", f"/posts/{p['id']}", params={"force": "false"})
+                    if self.apply:
+                        self.wp.anfrage("DELETE", f"/posts/{p['id']}", params={"force": "false"})
                     self.papierkorb += 1
 
 
@@ -644,9 +699,6 @@ def run(ctx):
     try:
         kern = Kern(library)
         buecher, statistik = kern.buecher()
-        if not buecher:
-            return ergebnis(WARNUNG, "Kein Buch mit `public.show: true` und freigegebenen Abschnitten; nichts zu "
-                                     "veröffentlichen.", steps)
         titel = (kern.konfig.get("project") or {}).get("title_short") or \
             (kern.konfig.get("project") or {}).get("title") or library.name
         region_slug = slug(str(cfg.get("region") or "").strip() or titel)
@@ -660,6 +712,10 @@ def run(ctx):
             if vorhanden[0].get("author") != lauf.ich:
                 raise WpFehler(f"Die Regionsseite „{region_slug}“ gehört einem anderen Benutzer. Der Lauf ändert nichts "
                                "(Eigentumsregel #925).")
+            if VERWALTET not in str((vorhanden[0].get("content") or {}).get("raw") or ""):
+                raise WpFehler(f"Die Regionsseite „{region_slug}“ wurde von Hand angelegt (Hinweis „{VERWALTET}“ fehlt). "
+                               "Der Lauf ändert nur eigene verwaltete Seiten; bitte eine andere Region wählen oder die "
+                               "Seite umbenennen.")
             lauf.region_id = vorhanden[0]["id"]
         if wp.alle("/posts", {"slug": region_slug, "status": "any", "context": "edit"}):
             raise WpFehler(f"Der Slug „{region_slug}“ ist durch einen Beitrag belegt. Bitte eine freie Region wählen.")
@@ -681,23 +737,37 @@ def run(ctx):
             _ankuendigungs_plan(lauf, region, ergebnisse)
         lauf.formen = formen
         lauf.aufraeumen()
+        if not buecher:
+            # Auch ohne Buch bleibt der Rückzug: was einmal veröffentlicht war, kommt in den Papierkorb.
+            if not lauf.papierkorb:
+                nachricht = ("Kein Buch mit `public.show: true` und freigegebenen Abschnitten; nichts zu "
+                             "veröffentlichen.")
+                if lauf.grenzen:
+                    nachricht += " Grenze: " + "; ".join(sorted(set(lauf.grenzen))) + "."
+                return ergebnis(WARNUNG, kuerzen(nachricht, 900), steps)
+            steps.append(schritt("Papierkorb", OK, f"{lauf.papierkorb} Inhalte {_papierkorb_text(apply)}."))
+            return ergebnis(OK, kuerzen(f"Keine Bücher mehr in der Auswahl: {lauf.papierkorb} Inhalte "
+                                        f"{_papierkorb_text(apply)}.", 900), steps)
         _ankuendigungen(lauf)
-        if statistik["weggelassen"] or statistik["unfreigegeben"]:
-            teile = []
-            if statistik["weggelassen"]:
-                teile.append(f"{statistik['weggelassen']} Buch/Bücher ohne public.show")
-            if statistik["unfreigegeben"]:
-                teile.append(f"{statistik['unfreigegeben']} nicht freigegebene Abschnitte")
+        teile = []
+        if statistik["weggelassen"]:
+            teile.append(f"{statistik['weggelassen']} Buch/Bücher ohne public.show")
+        if statistik["unfreigegeben"]:
+            teile.append(f"{statistik['unfreigegeben']} nicht freigegebene Abschnitte")
+        if statistik.get("uebergangen"):
+            teile.append(f"{statistik['uebergangen']} Buch/Bücher mit anderem public.content")
+        if teile:
             lauf.grenzen.append(" und ".join(teile) + " übergangen")
         if lauf.papierkorb:
-            steps.append(schritt("Papierkorb", OK, f"{lauf.papierkorb} zurückgezogene Inhalte in den Papierkorb gelegt."))
+            steps.append(schritt("Papierkorb", OK, f"{lauf.papierkorb} zurückgezogene Inhalte "
+                                                   f"{_papierkorb_text(apply)}."))
         for form, anzahl in sorted(formen.items()):
             steps.append(schritt("Seiten" if form == SEITEN else "Beiträge", OK,
                                  f"{anzahl} Buch/Bücher als {'Seiten' if form == SEITEN else 'Beiträge'}."))
         if lauf.grenzen:
             steps.append(schritt("Grenzen", WARNUNG, "; ".join(sorted(set(lauf.grenzen)))))
         zahlen = (f"{lauf.angelegt} angelegt, {lauf.geaendert} geändert, {lauf.gleich} unverändert, "
-                  f"{lauf.papierkorb} in den Papierkorb")
+                  f"{lauf.papierkorb} " + ("in den Papierkorb" if apply else "würden in den Papierkorb kommen"))
         nachricht = (f"{'veröffentlicht' if apply else 'Probelauf, nichts geschrieben'}: {zahlen}; "
                      f"{len(buecher)} Buch/Bücher in der Region „{lauf.region_titel}“.")
         if lauf.grenzen:
@@ -707,6 +777,10 @@ def run(ctx):
         return ergebnis(WARNUNG if lauf.warnungen else OK, kuerzen(nachricht, 900), steps)
     except WpFehler as exc:
         return ergebnis(exc.state, wp.maskiere(str(exc)), steps)
+
+
+def _papierkorb_text(apply):
+    return "in den Papierkorb gelegt" if apply else "würden in den Papierkorb kommen"
 
 
 def _seiten_knoten(lauf, buch, tiefe):
@@ -759,6 +833,11 @@ def _beitraege(lauf, buch, tiefe):
         buch_slug = "buch"
     region_kat = lauf.kategorie([lauf.region_slug], lauf.region_titel, 0)
     buch_kat = lauf.kategorie([lauf.region_slug, buch_slug], buch["title"], region_kat)
+    if buch["mode"] == "listing":   # nur Eintrag: ein Beitrag je Buch, ohne Kapitel
+        body = (f"<p>{html.escape(buch['short'] or buch['description'], quote=False)}</p>"
+                if (buch["short"] or buch["description"]) else "")
+        lauf.beitrag_sichern(slug(f"{buch['slug']}-buch"), buch["title"], [region_kat, buch_kat], body)
+        return
     for chapter in buch["chapters"]:
         k_titel = lauf.titel(buch, chapter["number"], chapter["title"])
         if tiefe == "kapitel":

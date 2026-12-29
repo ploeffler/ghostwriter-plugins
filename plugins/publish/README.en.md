@@ -44,9 +44,11 @@ targets:
     announcements: true
 ```
 
-Ownership: own user and own subtree only; a taken slug aborts with a message. Anything withdrawn goes to the trash,
+Ownership: own user, own subtree and pages carrying the “verwaltet von GhostWriter” marker only; a taken slug or a
+hand-made page aborts with a message. `public.content` follows the website (`approved`, `draft`, `excerpt`, `listing`);
+`edition` and unknown values are skipped with a note. Anything withdrawn goes to the trash,
 never deleted for good. Images in the text are not uploaded and inline HTML is treated as text – the run names both.
-A dry run writes nothing.
+A dry run writes nothing and names the trash.
 
 ## Commands
 

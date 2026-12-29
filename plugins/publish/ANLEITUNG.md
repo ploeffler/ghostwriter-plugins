@@ -130,6 +130,9 @@ plugins:
 Was ein Lauf tut:
 
 1. **Quelle:** nur abgeschlossene Abschnitte, Bücher mit `public.show: true`. Was nicht freigegeben ist, fehlt.
+   `public.content` gilt wie auf der Website: `approved` und `draft` = nur abgeschlossene Abschnitte, `excerpt` = nur
+   das erste Kapitel mit Text, `listing` = nur Buchseite ohne Text. `edition` (Stand der letzten Auflage) und
+   unbekannte Werte übergeht das Ziel mit Hinweis; der volle Text eines Buchs ohne Freigabe geht nie ins Netz.
 2. **Gliederung:** Region → Buch → Kapitel → Abschnitt → Unterabschnitt. Bei `form: seiten` entstehen Seiten mit
    Elternseite, Abschnitte im Kapitel als Überschriften mit Ankern (`#1-1-titel`). Bei `form: beitraege` entstehen
    verschachtelte Kategorien (Region → Buch → Kapitel …); die Beiträge tragen die von WordPress zurückgegebene
@@ -139,13 +142,16 @@ Was ein Lauf tut:
 4. **Ankündigungen** sind kurze Beiträge: beim ersten Lauf eines Buchs einer, danach je neuem oder erweitertem Kapitel
    (höchstens einer je Kapitel und Tag). Bei `form: beitraege` entfallen sie, weil die Beiträge selbst die Ankündigung
    sind. `announcements: false` schaltet sie ab.
-5. **Eigentum (Regel aus #925):** Der Lauf ändert nur Seiten und Beiträge des eigenen Benutzers im eigenen Teilbaum.
-   Ist der Regions-Slug belegt oder gehört eine Seite einem anderen Benutzer, bricht er mit einer Meldung ab; WordPress
-   hängt bei belegten Slugs still „-2“ an, auch das ist ein Abbruch. Seiten tragen den Hinweis „verwaltet von
-   GhostWriter“; von Hand angelegte Seiten ohne diesen Hinweis bleiben unberührt.
-6. **Zurückgezogenes** kommt in den Papierkorb (nie endgültig gelöscht). Kategorien bleiben stehen; beim Wechsel von
-   Form oder Tiefe ändern sich die Adressen, alte Seiten und Beiträge wandern in den Papierkorb.
-7. **Probelauf** liest und vergleicht nur; er schreibt nichts.
+5. **Eigentum (Regel aus #925):** Der Lauf ändert nur Seiten und Beiträge des eigenen Benutzers im eigenen Teilbaum,
+   und nur solche mit dem Hinweis „verwaltet von GhostWriter“ im Inhalt. Fehlt der Hinweis (von Hand angelegt), bricht
+   er mit einer Meldung ab – auch für die Regionsseite und im Probelauf. Ist der Regions-Slug belegt oder gehört eine
+   Seite einem anderen Benutzer, bricht er ebenso ab; WordPress hängt bei belegten Slugs still „-2“ an, auch das ist
+   ein Abbruch. Von Hand angelegte Seiten und Beiträge ohne Hinweis bleiben unberührt.
+6. **Zurückgezogenes** kommt in den Papierkorb (nie endgültig gelöscht) – auch dann, wenn das letzte Buch die
+   Freigabe verliert oder aus der Auswahl fällt. Kategorien bleiben stehen; beim Wechsel von Form oder Tiefe ändern sich
+   die Adressen, alte Seiten und Beiträge wandern in den Papierkorb.
+7. **Probelauf** liest und vergleicht nur; er schreibt nichts und nennt die Zahl der Inhalte, die in den Papierkorb
+   kämen.
 
 Grenzen des Ziels:
 
@@ -158,6 +164,9 @@ Grenzen des Ziels:
   kommt in den Papierkorb. Ein Wechsel von `form` oder `depth` ändert die Adressen ebenso.
 - Eine geänderte **Region** beginnt einen neuen Baum; der alte Regionsbaum bleibt stehen und wird von Hand aufgeräumt
   (der Lauf kennt die frühere Region nicht mehr).
+- **Weiterleitungen** verfolgt der Lauf nicht (der Authorization-Kopf darf nicht an ein anderes Ziel gehen): er meldet
+  das Ziel und bittet, die endgültige Adresse einzutragen. Mehr als 5.000 Einträge je Abfrage brechen mit Meldung ab,
+  statt still abzuschneiden.
 - Region, Startseite und Menü der WordPress-Installation werden von Hand gepflegt; der Lauf schreibt dort nichts.
 
 ## Neues Ziel anlegen (Q587, Q588)

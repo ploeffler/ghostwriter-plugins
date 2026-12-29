@@ -45,6 +45,8 @@ class FakeWordPress:
         self.pages, self.posts, self.categories = [], [], []
         self.writes = []          # (Methode, Pfad, Körper)
         self.reserved = set()     # Slugs, bei denen WordPress still „-2“ anhängt
+        self.redirect_to = ""     # gesetzt: jede Anfrage wird dorthin weitergeleitet
+        self.total_override = 0   # gesetzt: X-WP-TotalPages unabhängig von der Zahl der Einträge
         self.force = []           # DELETE-Aufrufe mit force=true (dürfen nicht vorkommen)
         self.naechste = 100
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
@@ -100,11 +102,13 @@ class FakeWordPress:
             def log_message(self, *args):
                 pass
 
-            def _antwort(self, code, daten):
+            def _antwort(self, code, daten, kopf=None):
                 roh = json.dumps(daten, ensure_ascii=False).encode("utf-8")
                 self.send_response(code)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
                 self.send_header("Content-Length", str(len(roh)))
+                for name, wert in (kopf or {}).items():
+                    self.send_header(name, str(wert))
                 self.end_headers()
                 self.wfile.write(roh)
 
@@ -159,6 +163,12 @@ class FakeWordPress:
                 return self._sicher(self._get)
 
             def _get(self):
+                if fake.redirect_to:
+                    self.send_response(301)
+                    self.send_header("Location", fake.redirect_to)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return None
                 if not self._autorisierung():
                     return None
                 teile, query = self._pfad()
@@ -189,8 +199,14 @@ class FakeWordPress:
                         if not soll & set(eintrag.get("categories") or []):
                             continue
                     treffer.append(self._ausgabe(art, eintrag))
+                gesamt = fake.total_override or ((len(treffer) + pro - 1) // pro)
+                if page > max(gesamt, 1):
+                    return self._antwort(400, {
+                        "code": "rest_post_invalid_page_number",
+                        "message": "The page number requested is larger than the number of pages available."})
                 start = (page - 1) * pro
-                return self._antwort(200, treffer[start:start + pro])
+                return self._antwort(200, treffer[start:start + pro], {"X-WP-TotalPages": gesamt,
+                                                                       "X-WP-Total": len(treffer)})
 
             def _anhaengen(self, art, daten, artikel):
                 neuer = fake._neu(art, daten)
@@ -305,7 +321,7 @@ class Library:
         ]
         self.write(show=True, subsections=True)
 
-    def write(self, show=True, subsections=True, numbered=None):
+    def write(self, show=True, subsections=True, numbered=None, content=None, description=None):
         chapters = {}
         for sec in self.sections:
             chapters.setdefault(sec["chapter"], []).append(sec)
@@ -329,8 +345,12 @@ class Library:
                     self.approve(f"sec-{sec['number'].replace('.', '-')}", manuscript)
                 struktur[-1]["sections"].append({"id": f"sec-{sec['number'].replace('.', '-')}",
                                                  "title": sec["title"], "path": f"{rel}/{datei}"})
-        formal = {"format": 1, "project": {"title": "Testbuch", "title_short": "Mittelmeer", "language": "de"},
-                  "public": {"show": show},
+        public = {"show": show}
+        if content:
+            public["content"] = content
+        formal = {"format": 1, "project": {"title": "Testbuch", "title_short": "Mittelmeer", "language": "de",
+                                           "description_short": description or ""},
+                  "public": public,
                   "structure": {"chapters": struktur, "subsections": subsections}}
         if numbered is not None:
             formal["typesetting"] = {"number_headings": numbered}
@@ -547,6 +567,100 @@ class ZielTest(unittest.TestCase):
         self.assertEqual(out["state"], "ok", out)
         self.assertEqual(self.fake.finde("pages", "impressum")["status"], "publish")
         self.assertEqual(hand["status"], "publish")
+
+    def test_inhalt_listing_nur_buchseite(self):
+        self.lib.write(content="listing", description="Nur ein Eintrag")
+        out = run_target(self.lib, self.config(), apply=True, env=self.env())
+        self.assertEqual(out["state"], "ok", out)
+        self.assertIsNotNone(self.fake.finde("pages", "buch"))
+        self.assertIn("Nur ein Eintrag", raw(self.fake.finde("pages", "buch")))
+        self.assertIsNone(self.fake.finde("pages", "1-anfang"))
+        self.assertNotIn("Ein Absatz mit", json.dumps(self.fake.pages, ensure_ascii=False))
+
+    def test_inhalt_excerpt_nur_erstes_kapitel(self):
+        self.lib.sections[2]["approved"] = True
+        self.lib.write(content="excerpt")
+        out = run_target(self.lib, self.config(), apply=True, env=self.env())
+        self.assertEqual(out["state"], "ok", out)
+        self.assertIsNotNone(self.fake.finde("pages", "1-anfang"))
+        self.assertIsNone(self.fake.finde("pages", "2-ende"))
+        self.assertIn("1.1 Erster Abschnitt", raw(self.fake.finde("pages", "1-anfang")))
+
+    def test_inhalt_edition_und_unbekannt_uebergehen(self):
+        for wert in ("edition", "irgendwas"):
+            with self.subTest(wert=wert):
+                self.lib.write(content=wert)
+                out = run_target(self.lib, self.config(), apply=True, env=self.env())
+                self.assertEqual(out["state"], "warnung", out)
+                self.assertIn(wert, out["message"])
+                self.assertEqual(self.fake.pages, [])
+
+    def test_inhalt_draft_bleibt_bei_freigaben(self):
+        self.lib.write(content="draft")
+        out = run_target(self.lib, self.config(), apply=True, env=self.env())
+        self.assertEqual(out["state"], "ok", out)
+        self.assertIsNone(self.fake.finde("pages", "2-ende"))
+        self.assertNotIn("Darf nicht erscheinen", json.dumps(self.fake.pages, ensure_ascii=False))
+
+    def test_handseite_als_region_bricht_ab(self):
+        self.fake.add_page("mittelmeer", parent=0, author=1, content="von Hand gepflegt")
+        out = run_target(self.lib, self.config(), env=self.env())
+        self.assertEqual(out["state"], "fehler")
+        self.assertIn("von Hand", out["message"])
+        self.assertEqual(self.fake.writes, [])
+
+    def test_handseite_im_teilbaum_bricht_ab(self):
+        out = run_target(self.lib, self.config(), apply=True, env=self.env())
+        self.assertEqual(out["state"], "ok", out)
+        seite = self.fake.finde("pages", "1-anfang")
+        seite["content"] = "<p>von Hand gepflegt</p>"   # Kennung entfernt: gilt als Handarbeit
+        out = run_target(self.lib, self.config(), env=self.env())
+        self.assertEqual(out["state"], "fehler")
+        self.assertIn("von Hand", out["message"])
+
+    def test_letztes_buch_zurueckgezogen_raeumt_auf(self):
+        out = run_target(self.lib, self.config(), apply=True, env=self.env())
+        self.assertEqual(out["state"], "ok", out)
+        self.lib.write(show=False)
+        trocken = run_target(self.lib, self.config(), env=self.env())
+        self.assertEqual(trocken["state"], "ok", trocken)
+        self.assertIn("würden in den Papierkorb", trocken["message"])
+        self.assertNotIn("DELETE", [w[0] for w in self.fake.writes])
+        out = run_target(self.lib, self.config(), apply=True, env=self.env())
+        self.assertEqual(out["state"], "ok", out)
+        self.assertIn("Keine Bücher mehr", out["message"])
+        self.assertEqual(self.fake.finde("pages", "1-anfang")["status"], "trash")
+        self.assertEqual(self.fake.finde("pages", "mittelmeer")["status"], "publish")
+        self.assertEqual(self.fake.force, [])
+
+    def test_mehr_als_hundert_eintraege_gehen_weiter(self):
+        for i in range(101):
+            self.fake.add_page(f"seite-{i}", parent=0)
+        out = run_target(self.lib, self.config(), env=self.env())
+        self.assertEqual(out["state"], "ok", out)
+
+    def test_zu_viele_seiten_brechen_ab(self):
+        self.fake.total_override = 51
+        out = run_target(self.lib, self.config(), env=self.env())
+        self.assertEqual(out["state"], "fehler")
+        self.assertIn("Obergrenze", out["message"])
+
+    def test_weiterleitung_wird_gemeldet(self):
+        self.fake.redirect_to = "https://blog.example.org/"
+        out = run_target(self.lib, self.config(), env=self.env())
+        self.assertEqual(out["state"], "warnung")
+        self.assertIn("leitet weiter", out["message"])
+        self.assertIn("https://blog.example.org/", out["message"])
+
+    def test_probelauf_nennt_den_papierkorb(self):
+        out = run_target(self.lib, self.config(depth="abschnitt"), apply=True, env=self.env())
+        self.assertEqual(out["state"], "ok", out)
+        self.lib.sections[1]["approved"] = False
+        self.lib.write()
+        trocken = run_target(self.lib, self.config(depth="abschnitt"), env=self.env())
+        self.assertEqual(trocken["state"], "ok", trocken)
+        self.assertIn("1 würden in den Papierkorb kommen", trocken["message"])
+        self.assertNotIn("DELETE", [w[0] for w in self.fake.writes])
 
     def test_bild_ist_eine_grenze(self):
         out = run_target(self.lib, self.config(), env=self.env())
