@@ -9,7 +9,7 @@ eigenen Status, Probelauf und „Jetzt veröffentlichen“. Ein Ziel blockiert d
 
 - **Website/PWA** (dieses Ziel ist gebaut): die freigegebenen Abschnitte als Seite in ein öffentliches Seiten-Repo
   schieben. Dort liegt die fertige Seite ohne Manuskript, ohne nicht freigegebene Inhalte und ohne Bibliotheksdaten.
-- **SFTP/Webspace** und **WordPress** folgen als eigene Zieldateien (Q587, Q588), ohne dieses Ziel zu ändern.
+- **SFTP/Webspace** und **WordPress** sind eigene Zieldateien (Q587, Q588), ohne dieses Ziel zu ändern; WordPress steht unten.
 
 Grundsätze:
 
@@ -96,10 +96,65 @@ oder `public.site`), **rot** = Fehler, **grau** = nicht eingeschaltet oder noch 
 | `SITE_TOKEN` | fein abgestufter Token mit Schreibrecht nur im Seiten-Repo |
 | `SITE_DEPLOY_KEY` | Deploy-Key mit Schreibrecht nur im Seiten-Repo (geht vor) |
 | `SFTP_PASSWORD`, `SFTP_KEY` | für das Ziel SFTP/Webspace vorgesehen (Q587), noch nicht verwendet |
-| `WP_APP_PASSWORD` | für das Ziel WordPress vorgesehen (Q588), noch nicht verwendet |
+| `WP_APP_PASSWORD` | Anwendungspasswort des WordPress-Benutzers für das Ziel WordPress (Q588) |
 
 Beide werden nur an das Ziel weitergegeben, das sie in `plugin.yml` anmeldet; ein gewähltes Secret schließt das andere
 aus. Fehlt beides, meldet das Ziel „gelb“ im Klartext, ohne den Wert oder einen Teil davon zu nennen.
+
+## Ziel WordPress (Q588)
+
+Voraussetzungen: WordPress ab 5.6 mit HTTPS, ein eigener Benutzer mit Rolle **Redakteur** und ein
+**Anwendungspasswort** als Secret `WP_APP_PASSWORD` (WordPress → Benutzer → Profil → Anwendungspasswörter). Manche
+Sicherheits-Plugins schalten Anwendungspasswörter ab; dann meldet der Lauf „gelb“ mit Klartext, ohne den Wert zu nennen.
+
+```yaml
+plugins:
+  publish:
+    enabled: true
+    config:
+      targets:
+        wordpress:
+          address: https://blog.example.org   # nur HTTPS, ohne /wp-json
+          user: redakteur
+          region: mittelmeer                  # Slug der obersten Seite; leer = Kurztitel der Bibliothek
+          form: seiten                        # seiten (Vorgabe) oder beitraege
+          depth: kapitel                      # kapitel (Vorgabe), abschnitt, unterabschnitt
+          numbers: buch                       # buch = wie typesetting.number_headings; ja oder nein
+          announcements: true                 # kurze Beiträge für Neues
+          books:                              # Ausnahme je Buch-Slug
+            nordsee:
+              form: beitraege
+              depth: abschnitt
+```
+
+Was ein Lauf tut:
+
+1. **Quelle:** nur abgeschlossene Abschnitte, Bücher mit `public.show: true`. Was nicht freigegeben ist, fehlt.
+2. **Gliederung:** Region → Buch → Kapitel → Abschnitt → Unterabschnitt. Bei `form: seiten` entstehen Seiten mit
+   Elternseite, Abschnitte im Kapitel als Überschriften mit Ankern (`#1-1-titel`). Bei `form: beitraege` entstehen
+   verschachtelte Kategorien (Region → Buch → Kapitel …); die Beiträge tragen die von WordPress zurückgegebene
+   Kennung ihrer Kategorie, nicht den Namen. Abschnitte und Unterabschnitte brauchen `structure.subsections` im Buch.
+3. **Form und Tiefe** gelten je Bibliothek; `books` erlaubt die Ausnahme je Buch. Die Nummer im Titel folgt ohne
+   eigene Angabe `typesetting.number_headings` des Buchs.
+4. **Ankündigungen** sind kurze Beiträge: beim ersten Lauf eines Buchs einer, danach je neuem oder erweitertem Kapitel
+   (höchstens einer je Kapitel und Tag). Bei `form: beitraege` entfallen sie, weil die Beiträge selbst die Ankündigung
+   sind. `announcements: false` schaltet sie ab.
+5. **Eigentum (Regel aus #925):** Der Lauf ändert nur Seiten und Beiträge des eigenen Benutzers im eigenen Teilbaum.
+   Ist der Regions-Slug belegt oder gehört eine Seite einem anderen Benutzer, bricht er mit einer Meldung ab; WordPress
+   hängt bei belegten Slugs still „-2“ an, auch das ist ein Abbruch. Seiten tragen den Hinweis „verwaltet von
+   GhostWriter“; von Hand angelegte Seiten ohne diesen Hinweis bleiben unberührt.
+6. **Zurückgezogenes** kommt in den Papierkorb (nie endgültig gelöscht). Kategorien bleiben stehen; beim Wechsel von
+   Form oder Tiefe ändern sich die Adressen, alte Seiten und Beiträge wandern in den Papierkorb.
+7. **Probelauf** liest und vergleicht nur; er schreibt nichts.
+
+Grenzen des Ziels:
+
+- **Bilder im Text** werden nicht in die Mediathek übertragen; der Lauf nennt die Zahl. Das Cover und Downloads bleiben
+  ebenfalls außen vor.
+- **HTML im Text** wird als Text übernommen. Tabellen, Listen, Zitate, Links, fett und kursiv werden übertragen.
+- Die Zuordnung liegt **nicht** in einer Datei unter `plugins/publish/`: Seiten und Kategorien werden bei jedem Lauf
+  über Slug und Elternseite bzw. Elternkategorie gefunden; `publish.yml` im Kern committet nur `status.yml`.
+- Region, Startseite und Menü der WordPress-Installation werden von Hand gepflegt; der Lauf schreibt dort nichts.
 
 ## Neues Ziel anlegen (Q587, Q588)
 

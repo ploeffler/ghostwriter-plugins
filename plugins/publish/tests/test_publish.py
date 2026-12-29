@@ -110,7 +110,7 @@ class PluginFormatTest(unittest.TestCase):
         self.assertEqual(self.plugins.check(PLUGIN, '9.9.9'), [])
         data = yaml.safe_load((PLUGIN / 'plugin.yml').read_text(encoding='utf-8'))
         self.assertEqual(data['level'], 'library')
-        self.assertEqual(sorted(data['targets']), ['website'])
+        self.assertIn('website', data['targets'])
         self.assertEqual(data['targets']['website']['script'], 'targets/website.py')
         self.assertTrue(set(data['targets']['website']['secrets']) <= set(data['secrets']))
 
@@ -289,7 +289,7 @@ class BibliothekLaufTest(unittest.TestCase):
         self.lib.folder_site()
         self.lib.assistant({'enabled': True, 'source': 'folder', 'folder': 'seite', 'site_repo': 'o/pages'})
         with self.assertRaises(ValueError):
-            self.plugins.library_run(self.lib.root, 'publish', target='wordpress', core='9.9.9')
+            self.plugins.library_run(self.lib.root, 'publish', target='gibtsnicht', core='9.9.9')
 
 
 if __name__ == '__main__':
