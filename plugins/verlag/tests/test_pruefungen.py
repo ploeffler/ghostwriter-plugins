@@ -168,19 +168,65 @@ class Pruefung(unittest.TestCase):
 
     def test_epub_in_pruefung(self):
         with tempfile.TemporaryDirectory() as t:
-            book(t, daten={'plattformen': ['tolino']})
+            book(t, daten={'plattformen': ['tolino'], 'ausgaben': ['ebook']})
             mini_epub(Path(t) / 'a.epub')
-            r = P.pruefe(t, None, {'epub': 'a.epub'})[0]
-            self.assertEqual(r['ergebnis'], 'passt')
-            Path(t, 'b.epub').write_bytes(Path(t, 'a.epub').read_bytes())
-            P_old = P.epubpruef.pruefen
-            P.epubpruef.pruefen = lambda f: ([], [], {'version': '2.0'})
+            orig = P.epubpruef.pruefen
+            P.epubpruef.pruefen = lambda f: ([], [], {'version': '3.0'})
             try:
-                self.assertTrue(any('EPUB 3' in f for f in P.pruefe(t, None, {'epub': 'b.epub'})[0]['fehler']))
+                self.assertEqual(P.pruefe(t, None, {'epub': 'a.epub'})[0]['ergebnis'], 'passt')
+                P.epubpruef.pruefen = lambda f: ([], [], {'version': '2.0'})
+                r = P.pruefe(t, None, {'epub': 'a.epub'})[0]
+                self.assertEqual(r['ergebnis'], 'anpassen')
+                self.assertTrue(any('EPUB 3' in f for f in r['fehler']))
             finally:
-                P.epubpruef.pruefen = P_old
+                P.epubpruef.pruefen = orig
             mini_epub(Path(t) / 'a.epub', title='')
             self.assertEqual(P.pruefe(t, None, {'epub': 'a.epub'})[0]['ergebnis'], 'anpassen')
+
+    def test_ohne_dateien_nicht_vollstaendig(self):
+        r = self.run_one('epubli')
+        self.assertEqual(r['ergebnis'], 'nicht_vollstaendig')
+        self.assertIn('nicht vollständig geprüft', P.als_text([r]))
+
+    def test_epubcheck_fehlt_ist_nicht_vollstaendig(self):
+        with tempfile.TemporaryDirectory() as t:
+            book(t, daten={'plattformen': ['tolino'], 'ausgaben': ['ebook']})
+            mini_epub(Path(t) / 'a.epub')
+            orig = P.epubpruef.shutil.which
+            P.epubpruef.shutil.which = lambda n: None
+            try:
+                self.assertEqual(P.pruefe(t, None, {'epub': 'a.epub'})[0]['ergebnis'], 'nicht_vollstaendig')
+            finally:
+                P.epubpruef.shutil.which = orig
+
+    @unittest.skipUnless(PDFINFO, 'pdfinfo fehlt')
+    def test_beschnitt_je_plattform(self):
+        with tempfile.TemporaryDirectory() as t:
+            book(t)
+            mini_pdf(Path(t) / 'a.pdf', 154, 216, pages=100)  # A5 + 3 mm an allen vier Seiten
+            fehler = lambda key: [f for f in P.pruefe(t, [key], {'innen': 'a.pdf'})[0]['fehler'] if 'Seitenmaß' in f]
+            self.assertEqual(fehler('epubli'), [])
+            self.assertTrue(fehler('kdp'))  # KDP: 3,2 mm nur außen (151,2 × 216,4)
+            mini_pdf(Path(t) / 'a.pdf', 148 + 3.2, 210 + 6.4, pages=100)
+            self.assertEqual(fehler('kdp'), [])
+            self.assertTrue(fehler('epubli'))
+
+    def test_epub_href_dekodiert(self):
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t) / 'a.epub'
+            with zipfile.ZipFile(f, 'w') as z:
+                z.writestr(zipfile.ZipInfo('mimetype'), 'application/epub+zip', compress_type=zipfile.ZIP_STORED)
+                z.writestr('META-INF/container.xml', '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>'
+                           '<rootfile full-path="OEBPS/content.opf" media-type="x"/></rootfiles></container>')
+                z.writestr('OEBPS/content.opf', '<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata '
+                           'xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>T</dc:title><dc:language>de</dc:language>'
+                           '<dc:identifier>x</dc:identifier></metadata><manifest>'
+                           '<item id="n" href="Kapitel%201.xhtml" media-type="x" properties="nav"/>'
+                           '<item id="c" href="../OEBPS/Bild%20%C3%A4.png#x" media-type="image/png"/></manifest></package>')
+                z.writestr('OEBPS/Kapitel 1.xhtml', '<html/>')
+                z.writestr('OEBPS/Bild ä.png', 'x')
+            errs = epubpruef.pruefen(f)[0]
+            self.assertFalse(any('fehlen Dateien' in e for e in errs), errs)
 
     @unittest.skipUnless(PDFINFO, 'pdfinfo fehlt')
     def test_pdf_und_umschlag(self):

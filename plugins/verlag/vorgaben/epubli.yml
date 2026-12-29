@@ -10,6 +10,7 @@ quellen:
 druck:
   seiten: {max: 980}
   beschnitt_mm: 3.0
+  beschnitt_seiten: 4   # auf jeder der vier Seiten (Datei 6 mm breiter und höher)
   bildaufloesung_dpi: 300
   schriften: eingebettet
   dateigroesse_max_mb: 250

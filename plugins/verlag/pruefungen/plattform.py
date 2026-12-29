@@ -90,13 +90,18 @@ class Bef:
     """Sammelt Befunde: fehler (anpassen) und hinweise."""
 
     def __init__(self):
-        self.fehler, self.hinweise = [], []
+        self.fehler, self.hinweise, self.offen = [], [], False
 
     def f(self, text):
         self.fehler.append(text)
 
     def h(self, text):
         self.hinweise.append(text)
+
+    def o(self, text):
+        """Hinweis auf einen Teil, der nicht geprüft werden konnte (Datei, Werkzeug oder Vorgabe fehlt)."""
+        self.hinweise.append(text)
+        self.offen = True
 
 
 def kontext(base):
@@ -119,7 +124,7 @@ def pruefe_plattform(base, key, vorg, cfg, daten, dateien):
     # Stand der Vorgabe
     stand = _datum(vorg.get('geprueft'))
     if vorg.get('status') != 'geprueft' or not stand:
-        b.h(f'Die Vorgaben für {vorg["name"]} sind noch nicht gegen die Quelle geprüft; Ergebnis nur als Hinweis verstehen')
+        b.o(f'Die Vorgaben für {vorg["name"]} sind noch nicht gegen die Quelle geprüft; Ergebnis nur als Hinweis verstehen')
     elif (date.today() - stand).days > MAX_ALTER_TAGE:
         b.h(f'Die Vorgaben für {vorg["name"]} wurden am {stand.isoformat()} geprüft; Quelle neu abgleichen')
     # Metadaten
@@ -152,6 +157,9 @@ def pruefe_plattform(base, key, vorg, cfg, daten, dateien):
     # Druck
     wanted = daten.get('ausgaben') or ['druck', 'ebook']
     seiten = None
+    for art, block, name in (('druck', druck, 'Druck'), ('ebook', ebook, 'eBook')):
+        if art in wanted and not block:
+            b.o(f'Für {vorg["name"]} sind keine {name}-Vorgaben hinterlegt; {name} nicht geprüft')
     if druck and 'druck' in wanted:
         if druck.get('isbn') == 'erforderlich' and not pub.get('isbn_print'):
             b.f('ISBN der Druckausgabe fehlt (publication.isbn_print)')
@@ -167,7 +175,7 @@ def pruefe_plattform(base, key, vorg, cfg, daten, dateien):
                 + ', '.join(f'{a:g} × {c:g}' for a, c in fl) + ')')
         innen = dateien.get('innen')
         if innen is None:
-            b.h('Druck-PDF nicht angegeben; Seitenformat, Seitenzahl, Schriften und Bildauflösung nicht geprüft')
+            b.o('Druck-PDF nicht angegeben; Seitenformat, Seitenzahl, Schriften und Bildauflösung nicht geprüft')
         else:
             seiten = _innen(b, innen, druck, (w, h), vorg)
         _umschlag(b, dateien.get('umschlag'), druck, pr, (w, h), seiten, vorg)
@@ -177,7 +185,7 @@ def pruefe_plattform(base, key, vorg, cfg, daten, dateien):
             b.f('ISBN des eBooks fehlt (publication.isbn_ebook)')
         epub = dateien.get('epub')
         if epub is None:
-            b.h('EPUB nicht angegeben; EPUB-Aufbau nicht geprüft')
+            b.o('EPUB nicht angegeben; EPUB-Aufbau nicht geprüft')
         elif not Path(epub).is_file():
             b.f(f'EPUB-Datei nicht gefunden: {epub}')
         else:
@@ -189,7 +197,8 @@ def pruefe_plattform(base, key, vorg, cfg, daten, dateien):
                 b.f(t)
             for t in fh:
                 b.h(t)
-    ergebnis = 'anpassen' if b.fehler else 'passt'
+            b.offen = b.offen or bool(info.get('unvollstaendig'))
+    ergebnis = 'anpassen' if b.fehler else ('nicht_vollstaendig' if b.offen else 'passt')
     return {'plattform': key, 'name': vorg['name'], 'ergebnis': ergebnis,
             'vorgabe': {'status': vorg.get('status'), 'geprueft': str(stand) if stand else None,
                         'quellen': [q.get('url') for q in vorg.get('quellen') or []]},
@@ -207,7 +216,7 @@ def _innen(b, path, druck, trim, vorg):
         return None
     m = pdfpruef.messen(path)
     if m is None:
-        b.h('pdfinfo (Poppler) ist nicht installiert; Druck-PDF nicht gemessen')
+        b.o('pdfinfo (Poppler) ist nicht installiert; Druck-PDF nicht gemessen')
         return None
     info = m['info']
     seiten = info.get('seiten')
@@ -227,32 +236,34 @@ def _innen(b, path, druck, trim, vorg):
         bl = float(druck.get('beschnitt_mm') or 0)
         w, h = trim
         ok_trim = abs(info['breite_mm'] - w) <= TOL_MM and abs(info['hoehe_mm'] - h) <= TOL_MM
-        ok_bleed = bl and abs(info['breite_mm'] - (w + bl)) <= TOL_MM and abs(info['hoehe_mm'] - (h + 2 * bl)) <= TOL_MM
+        seiten_b = druck.get('beschnitt_seiten')
+        varianten = {3: [(w + bl, h + 2 * bl)], 4: [(w + 2 * bl, h + 2 * bl)]}.get(seiten_b, [(w + bl, h + 2 * bl), (w + 2 * bl, h + 2 * bl)])
+        ok_bleed = bl and any(abs(info['breite_mm'] - vb) <= TOL_MM and abs(info['hoehe_mm'] - vh) <= TOL_MM for vb, vh in varianten)
         if not (ok_trim or ok_bleed):
             b.f(f'Seitenmaß des Druck-PDF {info["breite_mm"]:.1f} × {info["hoehe_mm"]:.1f} mm passt weder zum Buchformat '
                 f'{w:g} × {h:g} mm noch zum Format mit Beschnitt von {bl:g} mm')
     if m['nicht_eingebettet']:
         b.f('Schriften nicht eingebettet: ' + ', '.join(m['nicht_eingebettet'][:5]))
     elif m['nicht_eingebettet'] is None:
-        b.h('pdffonts nicht verfügbar; Schriften nicht geprüft')
+        b.o('pdffonts nicht verfügbar; Schriften nicht geprüft')
     dpi = druck.get('bildaufloesung_dpi')
     if dpi and m['bilder_gemessen'] and m['min_ppi'] is not None and m['min_ppi'] < dpi:
         b.f(f'Ein Bild hat nur {m["min_ppi"]} ppi, verlangt sind {dpi}')
     elif dpi and not m['bilder_gemessen']:
-        b.h('pdfimages nicht verfügbar; Bildauflösung nicht geprüft')
+        b.o('pdfimages nicht verfügbar; Bildauflösung nicht geprüft')
     return seiten
 
 
 def _umschlag(b, path, druck, pr, trim, seiten, vorg):
     if path is None:
-        b.h('Umschlag-PDF nicht angegeben; Umschlagmaß mit Rücken nicht geprüft')
+        b.o('Umschlag-PDF nicht angegeben; Umschlagmaß mit Rücken nicht geprüft')
         return
     if not Path(path).is_file():
         b.f(f'Umschlag-PDF nicht gefunden: {path}')
         return
     m = pdfpruef.messen(path)
     if m is None:
-        b.h('pdfinfo (Poppler) ist nicht installiert; Umschlag nicht gemessen')
+        b.o('pdfinfo (Poppler) ist nicht installiert; Umschlag nicht gemessen')
         return
     _groesse(b, path, druck.get('dateigroesse_max_mb'), 'Umschlag-PDF')
     bleed = float(pr.get('bleed_mm', druck.get('beschnitt_mm') or 0))
@@ -271,7 +282,7 @@ def _umschlag(b, path, druck, pr, trim, seiten, vorg):
         if druck.get('ruecken') == 'nur_rechner':
             b.f(f'Rückenbreite angeben (print.spine_mm); sie nennt nur der Rechner von {vorg["name"]}')
         else:
-            b.h('Rückenbreite nicht bestimmbar (Seitenzahl des Druck-PDF fehlt); Umschlagmaß nicht geprüft')
+            b.o('Rückenbreite nicht bestimmbar (Seitenzahl des Druck-PDF fehlt); Umschlagmaß nicht geprüft')
         return
     w, h = trim
     soll_b, soll_h = 2 * bleed + 2 * w + float(spine), 2 * bleed + h
@@ -311,7 +322,8 @@ def pruefe(base, plattformen=None, dateien=None, vorgaben=None):
 def als_text(ergebnisse):
     lines = []
     for r in ergebnisse:
-        lines.append(f'{r["name"]}: {"passt" if r["ergebnis"] == "passt" else "anpassen"}')
+        lines.append(f'{r["name"]}: ' + {'passt': 'passt', 'anpassen': 'anpassen',
+                                           'nicht_vollstaendig': 'nicht vollständig geprüft'}[r['ergebnis']])
         lines += [f'  anpassen: {t}' for t in r['fehler']] + [f'  Hinweis: {t}' for t in r['hinweise']]
     return '\n'.join(lines) or 'Keine Plattform gewählt (plugins/verlag/pruefung.yml → plattformen).'
 

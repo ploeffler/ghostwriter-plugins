@@ -1,6 +1,6 @@
 # Vorgaben Books on Demand (Q603, #655). Jeder Wert ist am 2026-12-29 an den Quellseiten nachgelesen.
 # Beschnitt 5 mm gilt nur bei randabfallenden Grafiken; ein älteres Dokument nennt für Hardcover-Buchdecken 17 mm Einschlag.
-# Nicht belegt und deshalb nicht eingetragen: Formatgrenzen, Rückenbreite (nennt der Coverrechner von BoD: print.spine_mm angeben), ISBN-Pflicht, Metadaten.
+# Nicht belegt und deshalb nicht eingetragen: Formatgrenzen für Selbstverleger (die Seite zur Coverberechnung nennt Grenzen für myBoD-Verlage, 10,8 × 17,0 bis 21,6 × 29,7 cm), Rückenbreite (nennt der Coverrechner von BoD: print.spine_mm angeben), ISBN-Pflicht, Metadaten.
 # Strichzeichnungen: mindestens 900 dpi, besser 1200 dpi. PDF-Standard: PDF/X-3:2002 empfohlen. Keine Beschnittmarken.
 plattform: bod
 name: Books on Demand (BoD)
@@ -13,6 +13,7 @@ quellen:
 druck:
   seiten: {min: 24, max: 900, teilbar_durch: 2}
   beschnitt_mm: 5.0
+  beschnitt_seiten: 4   # an allen vier Rändern
   bildaufloesung_dpi: 300
   schriften: eingebettet
   ruecken: nur_rechner

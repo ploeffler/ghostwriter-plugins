@@ -14,6 +14,7 @@ druck:
   seiten: {min: 24, max: 828}
   format_mm: {breite: [103.1, 215.9], hoehe: [152.4, 296.9]}
   beschnitt_mm: 3.2
+  beschnitt_seiten: 3   # oben, unten und außen (nicht am Bund)
   bildaufloesung_dpi: 300
   schriften: eingebettet
   papier_mm_je_seite: {white: 0.0572, cream: 0.0635, premium_color: 0.0596}

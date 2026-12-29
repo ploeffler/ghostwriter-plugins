@@ -11,7 +11,7 @@ quellen:
   - {titel: "Tolino Media: Printbuch-FAQ", url: "https://www.tolino-media.de/hilfe-faq/printbuch-faq"}
 druck:
   formate_mm: [[125, 190], [135, 205], [148, 210], [190, 270], [210, 150], [210, 210], [210, 297]]
-  beschnitt_mm: 3.0
+  beschnitt_mm: 3.0   # nach der Quelle für den Umschlag (Paperback; Hardcover 17 mm); für den Innenteil nennt die Quelle nichts
   bildaufloesung_dpi: 300
   schriften: eingebettet
   dateigroesse_max_mb: 500

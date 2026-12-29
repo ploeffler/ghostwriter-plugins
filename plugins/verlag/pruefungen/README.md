@@ -29,7 +29,7 @@ Dazu liest die Prüfung `ghostwriter.yml`: `project` (Titel, Autor, Beschreibung
 - **EPUB:** Aufbau (mimetype, container, Paketdatei, Titel, Sprache, Kennung, Navigation) und, wenn installiert, `epubcheck`.
 - **Metadaten:** Titel, Autor, Beschreibung (Länge), ISBN (Prüfziffer, Pflicht), Stichworte, Kategorien.
 
-Fehlt ein Werkzeug (Poppler, epubcheck) oder eine Datei, steht das als Hinweis „nicht geprüft“, nie als „passt“.
+Drittes Ergebnis **nicht vollständig geprüft**: Fehlt ein Werkzeug (Poppler, epubcheck), eine Datei oder eine Vorgabe, steht das als Hinweis und das Ergebnis ist nie „passt“ (JSON: `nicht_vollstaendig`). Der Beschnitt wird je Plattform erwartet: KDP oben, unten und außen, BoD und epubli an allen vier Rändern (`beschnitt_seiten` in der Vorgabe).
 
 ## Aufruf
 

@@ -4,10 +4,11 @@ Eigene Prüfung: mimetype als erster, unkomprimierter Eintrag, META-INF/containe
 Sprache und Kennung, bei EPUB 3 ein Navigationsdokument, ein Cover-Bild. Zusätzlich läuft `epubcheck`, wenn es
 installiert ist; sonst bleibt es ein Hinweis, dass die vollständige Validierung fehlt.
 """
-import re
+import posixpath
 import shutil
 import subprocess
 import zipfile
+from urllib.parse import unquote, urlsplit
 from xml.etree import ElementTree as ET
 
 NS = {'c': 'urn:oasis:names:tc:opendocument:xmlns:container', 'o': 'http://www.idpf.org/2007/opf',
@@ -58,8 +59,17 @@ def pruefen(path):
             opf.find('.//o:meta[@name="cover"]', NS) is not None
         if not has_cover:
             hints.append('Im EPUB ist kein Cover-Bild ausgewiesen (properties="cover-image")')
-        missing = [i.get('href') for i in items if i.get('href') and not re.match(r'^\w+:', i.get('href'))
-                   and (opf_path.rsplit('/', 1)[0] + '/' if '/' in opf_path else '') + i.get('href') not in names]
+        base = posixpath.dirname(opf_path)
+        known = set(names)
+        missing = []
+        for i in items:
+            href = i.get('href')
+            parts = urlsplit(href or '')
+            if not href or parts.scheme or parts.netloc:
+                continue
+            target = posixpath.normpath(posixpath.join(base, unquote(parts.path)))
+            if target not in known:
+                missing.append(href)
         if missing:
             errors.append(f'Im EPUB fehlen Dateien aus dem Verzeichnis (manifest): {", ".join(sorted(missing)[:5])}')
     tool = shutil.which('epubcheck')
@@ -71,6 +81,8 @@ def pruefen(path):
                 errors.append('epubcheck meldet Fehler: ' + ('; '.join(lines[:3]) or 'siehe Lauf von epubcheck'))
         except (OSError, subprocess.SubprocessError):
             hints.append('epubcheck konnte nicht ausgeführt werden; Aufbau nur eigenhändig geprüft')
+            info['unvollstaendig'] = True
     else:
         hints.append('epubcheck ist nicht installiert; geprüft wurde nur der Aufbau, nicht die vollständige EPUB-Validierung')
+        info['unvollstaendig'] = True
     return errors, hints, info
