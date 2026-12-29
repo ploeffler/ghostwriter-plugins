@@ -4,6 +4,7 @@ Die Engine ist nachgebildet: ein kleiner HTTP-Server im Testprozess liefert WAV-
 zählt die Aufträge. So läuft der ganze Ablauf ohne Modell, ohne Netz und ohne GPU.
 """
 import base64
+import contextlib
 import io
 import json
 import shutil
@@ -24,11 +25,11 @@ import hoerbuch as hb  # noqa: E402
 ENGINE_REF = '32e683d6b06ed81b0fcbb225eb2f19659da8476b'
 
 
-def wav_bytes(seconds=0.2, rate=24000):
+def wav_bytes(seconds=0.2, rate=24000, sampwidth=2):
     buffer = io.BytesIO()
     with wave.open(buffer, 'wb') as handle:
         handle.setnchannels(1)
-        handle.setsampwidth(2)
+        handle.setsampwidth(sampwidth)
         handle.setframerate(rate)
         handle.writeframes(b'\x00\x01' * int(rate * seconds))
     return buffer.getvalue()
@@ -37,10 +38,11 @@ def wav_bytes(seconds=0.2, rate=24000):
 class Engine:
     """Nachgebildete Engine: /readyz, /predict, Auftragszähler, optional mit Fehler."""
 
-    def __init__(self, fail_on=None, delay=0.0):
+    def __init__(self, fail_on=None, delay=0.0, sampwidth=2):
         self.requests = []
         self.fail_on = fail_on
         self.delay = delay
+        self.sampwidth = sampwidth
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), self.handler())
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
 
@@ -74,7 +76,8 @@ class Engine:
                     self.send_response(500)
                     self.end_headers()
                     return
-                body = json.dumps({'audio_b64': base64.b64encode(wav_bytes()).decode()}).encode()
+                audio = wav_bytes(sampwidth=engine.sampwidth)
+                body = json.dumps({'audio_b64': base64.b64encode(audio).decode()}).encode()
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/json')
                 self.send_header('Content-Length', str(len(body)))
@@ -367,6 +370,18 @@ class RunTest(unittest.TestCase):
         self.assertEqual(code, 1)
         report = json.loads((self.out / 'messwerte.json').read_text(encoding='utf-8'))
         self.assertEqual(report['failed'], 1)
+
+    def test_anderes_audioformat_wird_abgelehnt(self):
+        """Die Engine liefert 32-Bit-PCM: Abbruch mit Meldung, bevor eine Datei entsteht."""
+        with Engine(sampwidth=4) as engine:
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                code = hb.main(run_args(self.chapter, self.out, engine.url))
+        self.assertEqual(code, 1)
+        self.assertIn('erwartet wird 16-Bit-PCM', stderr.getvalue())
+        self.assertEqual(len(engine.requests), 1)
+        self.assertFalse((self.out / 'abschnitt-01.wav').exists())
+        self.assertFalse((self.out / 'kapitel.wav').exists())
 
     def test_engine_nicht_erreichbar(self):
         code = hb.main(run_args(self.chapter, self.out, 'http://127.0.0.1:9'))
