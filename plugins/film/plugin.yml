@@ -2,14 +2,14 @@
 name: film
 title: { de: Film, en: Film }
 description:
-  de: Aus einem Buch einen Teaser oder Kurzfilm planen, vorproduzieren, prüfen, schneiden und im Buch-Repository ablegen
-  en: Plan, pre-produce, check, cut and archive a teaser or short film from a book in the book repository
-version: 0.1.0
+  de: Aus einem Buch einen Teaser oder Kurzfilm planen, vorproduzieren, prüfen, schneiden und im Buch-Repository ablegen; dazu das Produktionspaket für animierte Trailer
+  en: Plan, pre-produce, check, cut and archive a teaser or short film from a book in the book repository; plus the production package for animated trailers
+version: 0.2.0
 ghostwriter: ">=1.6"
 kinds: [instructions, templates, data]
 capabilities:
   chat: [storyboard, image_needs, prompts, checklists, preflight]
-  scripts: [budget, resume, cutplan, jitter_check, connection_compare]
+  scripts: [budget, resume, cutplan, jitter_check, connection_compare, anime_export]
 commands:
   - { de: Film, en: Film, short: FI }
   - { de: Buchteaser, en: Book teaser, short: BT }

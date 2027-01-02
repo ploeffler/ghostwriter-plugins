@@ -131,3 +131,74 @@ Bei jeder Unterbrechung `templates/uebergabe.md` im Film-Ordner aktualisieren: e
 - Nichts bezahlen oder senden, solange `gate` nicht `OK` sagt.
 - Keine Freigaben setzen, kein Manuskript ändern, nichts veröffentlichen.
 - Keine Texte anderer Autoren oder aus anderen Büchern der Bibliothek übernehmen; Beispielpakete aus anderen Büchern bleiben privat.
+
+## Export für claude-make-an-anime (#523)
+
+Ziel: aus einem gewählten Buchabschnitt ein **Produktionspaket** für animierte Trailer und Verfilmungen bauen, das das Zielsystem [claude-make-an-anime](https://github.com/makevoid/claude-make-an-anime) (MIT, Version 0.6.0, geprüft am 02.01.2027, Commit `f2a4801`) mit seinem eigenen Weg aufnimmt: `init --story story.md --references references`, danach `config/` und `prompts/` hineinkopieren. Das Zielsystem bleibt eigenständig; der Adapter liefert Dateien, keinen Code.
+
+Der Export ist **Stufe 1**: Paket, Herkunftsmanifest und Plan. Er startet **keine** Produktion – kein Anbieteraufruf, kein Pilot, kein Upload, keine Änderung am Manuskript.
+
+### Auswahl und Aufruf
+
+Zuerst die Auswahl zeigen (Kapitel, Abschnitte mit IDs und Nummern, Figuren, Schauplätze, Referenzen, Film):
+
+```
+python scripts/anime_export.py <buch> list --film <film-id>
+```
+
+Dann exportieren. Buch, Kapitel oder Abschnitte, Ziel und Laufzeit gehören zum Auftrag; Sprache, Format und Wiederholungsgrenze sind Angaben des Autors:
+
+```
+python scripts/anime_export.py <buch> export --film <film-id> \
+  --abschnitte sec-01-01-nebel,sec-01-02-licht   # oder --kapitel ch-01-ankunft \
+  --ziel trailer --laufzeit 30 --sprache de --format 16:9 \
+  --referenzen ref-img-mira-34 \
+  --wiederholungen 1
+```
+
+- `--referenzen` ist die **ausdrückliche Auswahl** der Referenzbilder; ohne Angabe kommen keine ins Paket (`status`, Lizenz und Einverständnis stehen dann als offene Punkte im Paket).
+- `--wiederholungen` ist die Wiederholungsgrenze je Posten; fehlt sie, steht sie offen im Plan.
+- `--ausgabe` überschreibt den Zielordner (Vorgabe `exports/film/anime-<film-id>/` im Buch).
+- Rückgabewerte: `0` alles belegt, `3` Paket geschrieben mit offenen Angaben, `2` nichts geschrieben (Fehler).
+
+### Was im Paket steht
+
+| Datei | Inhalt |
+|---|---|
+| `story.md` | Manuskriptauszug der gewählten Abschnitte, in Buchreihenfolge (nur der Text unter „## Manuskript“) |
+| `config/style.md` | Stilbibel aus `images/stil.yml` als ein Absatz (wird zu `{{STYLE}}`) |
+| `config/cast.yml` | Besetzung: Cast-ID, Name, Identitätslauf, `photos` der gewählten Referenzen |
+| `config/generations.rb` | Läufe: Figuren- und Ortsblätter, dazu die Szene mit `scene(<Frames>)` aus dem Storyboard |
+| `prompts/<cast>-ref-v1/01_ref_base.txt` | Figurenblatt aus dem Profil (Alter, Aussehen, Merkmale) |
+| `prompts/<ort>-loc-v1/01_ref_base.txt` | Ortsblatt aus `story/places.yml` |
+| `prompts/<film>-s01/02_keyframes.yml` | je Einstellung: `base`, `refs` (Figuren- und Ortsblätter), offener Prompt |
+| `prompts/<film>-s01/03_dialogue.yml` | Dialogzeilen aus dem Storyboard (`dialogue`) mit `at`, Sprecher, `vo` |
+| `prompts/<film>-s01/04_shots.yml` | Einstellungen aus dem Storyboard: `frames` (Dauer × fps), `seconds`, `retime`, `camera`, Farbeinschübe |
+| `docs/BRIEF.md` | Ziel, Laufzeit, Sprache, Format, Auswahl, Freigabegrenze |
+| `docs/PLAN.md` | Plan nach der Vorlage des Zielsystems: Besetzung, Schauplätze, Einstellungen, geschätzte Aufrufe, Budget, Wiederholungsgrenze |
+| `docs/FEHLT.md` | jede fehlende Angabe mit Ort, Wirkung und wer sie füllt |
+| `herkunft.yml` | Buch, Branch, Commit, stabile IDs, Prüfsummen aller beteiligten Dateien, Zielsystem-Stand, Aufrufzählung, Prüfsummen der Paketdateien |
+| `references/<cast>/<ref-img-…>` | Kopie der ausdrücklich gewählten Referenzbilder |
+| `README.md` | wie das Paket ins Zielsystem kommt, und seine Grenzen |
+
+Der Adapter erfindet nichts: Keyframe- und Einstellungs-Prompts, Stimmen und Musik sind Gestaltung und stehen im Paket als **sichtbar offenes Pflichtfeld** („OFFEN: …“). Figurenfakten kommen ausschließlich aus `characters/<id>.md`; fehlt ein Feld, steht die Lücke im Blatt und in `docs/FEHLT.md`. Fehlt zu einer Figur des Storyboards das Profil, wird sie gemeldet statt ergänzt.
+
+### Geschätzte Aufrufe statt Preise
+
+Der Plan zählt Aufrufe und Sekunden aus dem Storyboard: Figuren- und Ortsblätter, Bildbearbeitungen mit Referenz, Keyframes, Schlussbilder, Videoaufnahmen samt Sekunden, Dialogzeilen, Prüfzeilen, Score. Preise nennt nur die Preisseite des Anbieters; ohne Beleg steht „Preis unbekannt“ im Plan. Budget und Wiederholungsgrenze kommen aus `budget.yml` (`limit_usd`, `price_usd`, `reserve_calls`) und dem Auftrag.
+
+### Veraltete Pakete erkennen
+
+```
+python scripts/anime_export.py <buch> verify exports/film/anime-<film-id>
+```
+
+Der Prüflauf vergleicht die Prüfsummen aus `herkunft.yml` mit dem Buchstand und dem Paket: geänderte Abschnitte, Figuren, Referenzen, Stil, Storyboard und Budget, dazu von Hand geänderte oder fehlende Paketdateien. Er nennt außerdem, ob das Buch seit dem Export weiter ist (anderer Commit). Rückgabe `0` aktuell, `1` veraltet, `2` nicht prüfbar. Nach einer Änderung am Buch neu exportieren; die alten Pakete nicht überschreiben, sondern mit `--ausgabe` daneben legen.
+
+### Grenzen
+
+- Kein bezahlter Aufruf, kein Pilot, kein Upload: `export` liest und schreibt nur Dateien. Der Anbieter kommt erst mit dem Zielsystem ins Spiel und braucht dort Planfreigabe, `FAL_AI_API_KEY` und Budget.
+- Das Paket enthält Manuskripttext und womöglich private Fotos. Es bleibt beim Buch; nicht veröffentlichen, nicht in ein öffentliches Repository legen.
+- Referenzfreigabe, Freigabe der externen Verarbeitung, Produktions- und Kostenfreigabe und Veröffentlichung bleiben getrennte Handlungen (Regel aus `START.md`).
+- Neue Storyboard-Felder: Der Adapter liest optional `dialogue: [{name, character, at, text, vo}]` aus `film.yml`. Fehlt der Schlüssel, steht die Lücke in `docs/FEHLT.md`.
+- Nicht geprüft: ob ein so erzeugtes Paket im Zielsystem durchläuft. Dafür braucht es Ruby, Node, Chrome und einen kostenpflichtigen Lauf; das bleibt dem gesondert freigegebenen Piloten vorbehalten.
