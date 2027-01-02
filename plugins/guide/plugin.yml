@@ -1,18 +1,19 @@
 # Plugin guide (Q227, #1167), Stufe 1: Gerüst, Steckbrief und Prüfungen für Führer-Bücher.
 # Stufe 2 (Q228, #1168): GPX je Kapitel. Stufe 3 (Q229, #1169): Übersichtskarte und Geocoding.
+# 0.5.0 (Q612, #829): Einklinkstellen der Website – Hafen-Steckbrief in der Seitenleiste, GPX als Download.
 # Schema: schemas/plugin.schema.json im Kern.
 name: guide
 title: { de: Guide, en: Guide }
 description:
   de: Führer-Bücher als Einheiten planen, mit Steckbrief, Ortsangaben, Seekarten-Koordinaten, GPX, Übersichtskarten und Geocoding-Vorschlägen.
   en: Plan guide books as units, with fact sheets, place references, nautical coordinates, GPX, overview maps and geocoding suggestions.
-version: 0.4.0
-ghostwriter: ">=1.9"
+version: 0.5.0
+ghostwriter: ">=2.4"
 requires_core: [subsections, place_coordinates]
-kinds: [instructions, templates, data, checks, exports]
+kinds: [instructions, templates, data, checks, exports, site]
 capabilities:
   chat: [scaffold, checklist]
-  scripts: [check, koordinaten, export, karte, geocode]
+  scripts: [check, koordinaten, export, karte, geocode, site]
   network: [geocode, tiles]
 commands:
   - { de: Guide, en: Guide, short: GD }
@@ -64,3 +65,16 @@ exports:
       de: Wegpunkte der Einheiten als GPX 1.1 je Kapitel, nur bestätigte Positionen; optional GeoJSON
       en: Unit waypoints as GPX 1.1 per chapter, confirmed positions only; optional GeoJSON
     script: exports/gpx.py
+site:
+  sidebar:
+    script: site/steckbrief.py
+    title: { de: Hafen-Steckbrief, en: Harbour fact sheet }
+    description:
+      de: Steckbrief der Einheit neben dem Lesetext, nur bestätigte Positionen
+      en: Fact sheet of the unit next to the reading text, confirmed positions only
+  downloads:
+    script: site/downloads.py
+    title: { de: Routen, en: Routes }
+    description:
+      de: Die GPX-Dateien je Kapitel aus exports/guide/ neben PDF und EPUB
+      en: The GPX files per chapter from exports/guide/, next to PDF and EPUB
