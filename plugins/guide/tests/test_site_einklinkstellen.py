@@ -149,10 +149,10 @@ class DeclarationTest(unittest.TestCase):
             self.assertTrue((PLUGIN / stelle["script"]).is_file(), name)
             self.assertTrue(stelle["title"]["de"] and stelle["title"]["en"], name)
 
-    def test_mindestkernversion_bleibt(self):
-        """Die Stellen brauchen keinen neueren Kern; die Anhebung folgt erst mit dem Release."""
+    def test_mindestkernversion(self):
+        """Ältere Kerne kennen die Plugin-Art `site` nicht; sie kam mit 2.4.0."""
         data = yaml.safe_load((PLUGIN / "plugin.yml").read_text(encoding="utf-8"))
-        self.assertEqual(data["ghostwriter"], ">=1.9")
+        self.assertEqual(data["ghostwriter"], ">=2.4")
 
 
 if __name__ == "__main__":
