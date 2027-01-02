@@ -1,20 +1,21 @@
-# Plugin hoerbuch (Q126, ploeffler/GhostWriter#1007; Aussprache und Freigabe: #653, Q614): aus den
-# Abschnitten eines Kapitels ein Hörbuch machen. Der Ablauf liegt im Buch-Repository
-# (.github/workflows/hoerbuch.yml), die Anleitung für den Assistenten in ANLEITUNG.md.
-# Schema: schemas/plugin.schema.json im Kern.
+# Plugin hoerbuch (Q126, ploeffler/GhostWriter#1007; Aussprache und Freigabe: #653, Q614;
+# Stimmen je Figur und weitere Sprachdienste: #653, Q615): aus den Abschnitten eines Kapitels ein
+# Hörbuch machen. Der Ablauf liegt im Buch-Repository (.github/workflows/hoerbuch.yml), die
+# Anleitung für den Assistenten in ANLEITUNG.md. Schema: schemas/plugin.schema.json im Kern.
 name: hoerbuch
 title: { de: Hörbuch, en: Audiobook }
 description:
-  de: Ein Kapitel oder ausgewählte Abschnitte vorlesen lassen – Lesetext aus dem Manuskript geprüft, Aussprache von Namen, Orten und Begriffen vorab bestätigt, einzeln vertont, wiederaufnehmbar, als WAV und MP3 zusammengefügt, mit Messwerten, Freigabe je Kapitel und Lizenzangaben
-  en: Have a chapter or selected sections read aloud – read text checked against the manuscript, pronunciation of names, places and terms confirmed up front, narrated section by section, resumable, joined into WAV and MP3 with metrics, per-chapter approval and licence details
-version: 0.2.0
+  de: Ein Kapitel oder ausgewählte Abschnitte vorlesen lassen – Lesetext aus dem Manuskript geprüft, Aussprache von Namen, Orten und Begriffen vorab bestätigt, wörtliche Rede auf Wunsch mit Stimme je Figur, einzeln vertont, wiederaufnehmbar, auf Wunsch über einen weiteren Sprachdienst mit Kostenanzeige vor dem Lauf, als WAV und MP3 zusammengefügt, mit Messwerten, Freigabe je Kapitel und Lizenzangaben
+  en: Have a chapter or selected sections read aloud – read text checked against the manuscript, pronunciation of names, places and terms confirmed up front, dialogue optionally with one voice per character, narrated section by section, resumable, optionally through another speech service with a cost preview before the run, joined into WAV and MP3 with metrics, per-chapter approval and licence details
+version: 0.3.0
 ghostwriter: ">=2.2"
 kinds: [instructions, data]
 capabilities:
-  chat: [lesetext, kapitel, abschnitte, wortvergleich, aussprache, freigabe]
-  scripts: [run, prepare, check, assemble, aussprache, freigabe]
+  chat: [lesetext, kapitel, abschnitte, wortvergleich, aussprache, freigabe, stimmen, kosten]
+  scripts: [run, prepare, check, assemble, aussprache, freigabe, stimmen, kosten]
+  network: [elevenlabs]
 commands:
   - { de: Hörbuch, en: Audiobook, short: HB }
 data_roots: [exports/hoerbuch/]
 data_levels: [book]
-secrets: []
+secrets: [ELEVENLABS_API_KEY]

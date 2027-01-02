@@ -2,9 +2,9 @@
 
 English · [Deutsch](README.md)
 
-Plugin **hoerbuch** (Q126, [GhostWriter#1007](https://github.com/ploeffler/GhostWriter/issues/1007); pronunciation and approval: [#653](https://github.com/ploeffler/GhostWriter/issues/653)): have one chapter or selected sections of a book read aloud. The read text is built from the manuscript and checked against it, the pronunciation of names, places and terms is confirmed up front and stored in the book, every section is narrated on its own, a second run reuses finished sections, and the result is a chapter WAV and MP3 plus metrics, per-chapter approval and licence details.
+Plugin **hoerbuch** (Q126, [GhostWriter#1007](https://github.com/ploeffler/GhostWriter/issues/1007); pronunciation and approval: [#653](https://github.com/ploeffler/GhostWriter/issues/653), Q614; voices per character and further speech services: Q615): have one chapter or selected sections of a book read aloud. The read text is built from the manuscript and checked against it, the pronunciation of names, places and terms is confirmed up front and stored in the book, every section is narrated on its own, a second run reuses finished sections, and the result is a chapter WAV and MP3 plus metrics, per-chapter approval and licence details. Dialogue can optionally be spoken with its own voice per character, and a single section can be regenerated without repeating the chapter.
 
-Everything runs on the machine that runs the engine – in a book repository that is the Actions runner. The plugin downloads **no** model weights and bundles **no** voice files; it talks to the running engine over HTTP.
+Everything runs on the machine that runs the engine – in a book repository that is the Actions runner. The plugin downloads **no** model weights and bundles **no** voice files; it talks to the running engine over HTTP. The local engine stays the default and costs nothing per call. Optionally another speech service (first ElevenLabs) speaks instead, using the **owner's own key**; the run then shows the cost up front and starts only after explicit confirmation.
 
 ## Capability levels
 
@@ -13,6 +13,7 @@ Everything runs on the machine that runs the engine – in a book repository tha
 | Chat only | Instructions, order, limits, checklist for the listening check, confirm pronunciation | nothing |
 | With a script environment | Read text with word comparison, pronunciation, narration, resumption, chapter files, metadata, per-chapter approval | Python, `pyyaml`; `ffmpeg` for MP3 |
 | With the engine | the narration itself | engine `craitech/tontaube` on a fixed commit, CPU is enough |
+| With a service key | narration through a provider instead of the local engine, voices per character | secret `ELEVENLABS_API_KEY` of the owner, network access; cost per character |
 
 ## Enable
 
@@ -41,6 +42,9 @@ python scripts/hoerbuch.py aussprache --buch . --chapter chapters/<chapter> --of
 python scripts/hoerbuch.py aussprache --buch . --setzen "Moira" --sprech "Moi-ra" --von <name>
 python scripts/hoerbuch.py freigabe --chapter chapters/<chapter> --buch . --setzen --von <name>
 python scripts/hoerbuch.py freigabe --chapter chapters/<chapter> --buch .
+python scripts/hoerbuch.py stimmen   --buch . --dienst lokal --setzen "Moira" --stimme <voice> --von <name>
+python scripts/hoerbuch.py stimmen   --buch . --dienst elevenlabs --liste
+python scripts/hoerbuch.py kosten    --chapter chapters/<chapter> --buch . --dienst elevenlabs
 ```
 
 The scripts live in the book under `.ghostwriter/plugins/hoerbuch/scripts/`. Details, limits and the full flow are in [`ANLEITUNG.md`](ANLEITUNG.md).
@@ -57,9 +61,32 @@ The engine mispronounces names, places and terms from the term list unless it is
 
 The core workflow passes nothing new to the plugin: it reads `exports/hoerbuch/aussprache.yml` from the book it runs in. For the pronunciation to reach the Actions run, it has to be committed on the branch the run starts from.
 
+## Voices per character (dialogue)
+
+Dialogue can have its own voice. The assignment lives in the book, not in the plugin, and is **optional**:
+
+- `exports/hoerbuch/stimmen.yml` holds `dialoge: true` or `false` (default `false`), the narrator's voice and one voice per character – per service (`lokal`, `elevenlabs`). `stimmen --setzen "<character>" --stimme "<voice>"` writes the file, `stimmen --entfernen` removes an entry, `stimmen` alone shows the current state.
+- Only what the text states **explicitly** is assigned: a character from `stimmen.yml` near a verb of saying (sagte, fragte, flüsterte …), before or after the quoted speech. With **several** characters or none named, the narrator speaks, and the spot appears as a warning in the run and as `sprecher.unklar` in `hoerbuch.yml` (section, paragraph, reason). Nothing is guessed.
+- Quotation marks (`„…“`, `»…«`, `"…"`) are not spoken. Without a closing mark the rest counts as narration and is reported.
+- Every change of speaker is its own request to the service (0.15 s pause in between). A section's checksum covers speakers and voices: change a voice and the section is narrated again, and an approval counts as outdated.
+
+## Further speech service: cost before the run
+
+The local engine stays the default (`--dienst lokal`). `--dienst elevenlabs` speaks through the owner's key:
+
+- **Key:** from the environment only (`ELEVENLABS_API_KEY`, stored as a secret). It travels only in the request header, never into a file, an output or a log; if it is missing the run says so and names the secret.
+- **Cost before the run (per [#66](https://github.com/ploeffler/GhostWriter/issues/66)):** `kosten` shows the sections, the characters, what will be newly spoken and the price. The plugin does not invent a price: it reads it from `exports/hoerbuch/preise.yml` in the book, with source and check date. Without an entry it says “kein Preis hinterlegt” – no number.
+- **Confirmation:** `run` shows the same plan and prints the mark; speech starts only with `--kosten-bestaetigt <mark>`. Without the mark, or with a wrong one, the run ends with exit code 3 and without a single request to the service. The mark belongs to exactly that plan: change text, voice, price or section selection and it changes.
+- **Interface (official documentation, checked 2027-01-02):** `POST https://api.elevenlabs.io/v1/text-to-speech/<voice_id>?output_format=pcm_24000`, headers `xi-api-key` and `Content-Type: application/json`, body `{"text": …, "model_id": …}`, response raw PCM (16 bit, little endian, mono, 24 kHz). Voices come from `GET /v1/voices` (`stimmen --liste`). `language_code` is not sent because the documentation excludes it for `eleven_multilingual_v2`. Sources: [Create speech](https://elevenlabs.io/docs/api-reference/text-to-speech/convert), [List voices](https://elevenlabs.io/docs/api-reference/voices/search).
+- **No invented price, no invented voice:** a voice ID comes from `stimmen.yml` or from `--voice`; the plugin knows no provider IDs by heart.
+
+## Regenerating single spots
+
+`run --neu <number>` narrates the named sections again even if a matching file exists; all others are still reused. `--section <file> --neu <number>` regenerates exactly one spot. Without `--neu` the checksum in the WAV comment decides.
+
 ## Data in the book
 
-`exports/hoerbuch/<chapter>/`: read text, section index, metrics and `hoerbuch.yml` with chapter, title, tag, state of the read text, model, revisions, voice, engine revision, sections, completeness, applied and open pronunciation and the state of the approval. Plus `exports/hoerbuch/aussprache.yml` (confirmed pronunciations of the book) and `exports/hoerbuch/<chapter>/freigabe.yml` (approval of the chapter). Audio never enters the repository; it is an attachment of the release. The manuscript is only read.
+`exports/hoerbuch/<chapter>/`: read text, section index, metrics and `hoerbuch.yml` with chapter, title, tag, state of the read text, service, model, revisions, voice, engine revision, sections, completeness, speakers and unclear spots, cost, applied and open pronunciation and the state of the approval. Plus `exports/hoerbuch/aussprache.yml` (confirmed pronunciations), `exports/hoerbuch/stimmen.yml` (voices per character and dialogue setting), `exports/hoerbuch/preise.yml` (price per 1000 characters with source and check date, paid services only) and `exports/hoerbuch/<chapter>/freigabe.yml` (approval of the chapter). Audio never enters the repository; it is an attachment of the release. The manuscript is only read.
 
 ## Licence and sources (A25)
 
@@ -76,5 +103,7 @@ The core workflow passes nothing new to the plugin: it reads `exports/hoerbuch/a
 - No audio in the repository; the release stays inside the book repository and therefore private while the repository is private.
 - No weights, no voice files, no engine code in the plugin or book repository.
 - The plugin expects 16-bit PCM from the engine (which is what it delivers); any other format aborts instead of joining unusable audio.
+- Dialogue is assigned only where the text states it explicitly; everything else is spoken by the narrator and recorded as unclear in the metadata. The detection reads the text, it does not understand it.
+- A paid service runs only with the owner's key and only after a confirmed plan. The plugin knows no provider price and does not bill; it estimates from the stored price and the character count.
 - The word comparison checks words and their order, not emphasis or sound. Pronunciation inserts the confirmed spelling; whether it sounds right only the listening check shows, and that stays with a human.
 - The per-chapter approval is a statement in the book, not a lock: it prevents neither a new run nor attaching to the release. What is approved is recorded in `hoerbuch.yml` (`freigabe.status`).
