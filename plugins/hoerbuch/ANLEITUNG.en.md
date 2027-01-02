@@ -88,6 +88,7 @@ The run checks the engine (`/readyz`), builds the read text, reuses existing sec
 - **Numbers:** `abschnitt-NN.wav` counts along the chapter's section list, not the selection. A partial run therefore creates `abschnitt-03.wav` as 03 even if only that section was chosen.
 - **Chapter files:** `kapitel.wav` and `kapitel.mp3` are created only when all sections of the chapter exist. A partial run neither creates nor overwrites them.
 - **Regenerating single spots:** `--neu <number>` (repeatable) narrates the named sections again even if a matching file exists; all others are still reused. With `--section <file> --neu <number>` exactly one spot is created.
+- **Reuse only with the same way of speaking:** a section is reused only if text, service, voice and service model match. Changing the service or the voice narrates the chapter again; sections from 0.2.0 (local engine, voice `Juri`) stay valid with the same settings.
 - **Service and dialogue:** `--dienst lokal|elevenlabs` selects the service (default local), `--dialog true|false` overrides the setting in `stimmen.yml`. With a service `--voice` is a voice ID, locally a name the engine knows as `samples/<name>.mp3`.
 
 ### 7. Check and accept the result

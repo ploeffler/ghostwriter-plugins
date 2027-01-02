@@ -82,7 +82,9 @@ The local engine stays the default (`--dienst lokal`). `--dienst elevenlabs` spe
 
 ## Regenerating single spots
 
-`run --neu <number>` narrates the named sections again even if a matching file exists; all others are still reused. `--section <file> --neu <number>` regenerates exactly one spot. Without `--neu` the checksum in the WAV comment decides.
+`run --neu <number>` narrates the named sections again even if a matching file exists; all others are still reused. `--section <file> --neu <number>` regenerates exactly one spot. Without `--neu` the checksum in the WAV comment decides; since 0.3.0 it also covers service, voice and service model. Changing the service, the voice or the model therefore narrates the sections again instead of taking finished files from another service. Sections from 0.2.0 (local engine, voice `Juri`) stay valid with the same settings.
+
+`--dialog true|false` overrides `dialoge` from `stimmen.yml` for this run; without it the book decides.
 
 ## Data in the book
 

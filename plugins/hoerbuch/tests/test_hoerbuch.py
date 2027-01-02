@@ -995,7 +995,7 @@ class DienstTest(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.root, True)
         self.chapter = make_chapter(self.root, sections=2)
-        self.out = self.root / 'ergebnis'
+        self.out = self.root / 'exports' / 'hoerbuch' / self.chapter.name    # dort sucht `freigabe`
         patcher = mock.patch.object(hb, 'make_mp3', return_value=None)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -1167,6 +1167,150 @@ class EinzelstelleTest(unittest.TestCase):
             before = len(engine.requests)
             self.assertEqual(hb.main(run_args(self.chapter, self.out, engine.url)), 0)
         self.assertEqual(len(engine.requests), before)
+
+
+class DialogSchalterTest(unittest.TestCase):
+    """`--dialog true|false` überstimmt das Buch; ohne Angabe gilt stimmen.yml."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.chapter = dialogue_section(self.root)
+        self.out = self.root / 'ergebnis'
+        patcher = mock.patch.object(hb, 'make_mp3', return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def plan(self, *extra):
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            code = hb.main(['kosten', '--chapter', str(self.chapter), '--buch', str(self.root),
+                            '--json', *extra])
+        self.assertEqual(code, 0, stdout.getvalue())
+        return json.loads(stdout.getvalue())['sprecher']['an']
+
+    def test_false_schaltet_dialoge_aus(self):
+        cast_file(self.root, dialoge=True)
+        self.assertFalse(self.plan('--dialog', 'false'))
+        with Engine() as engine:
+            self.assertEqual(hb.main(run_args(self.chapter, self.out, engine.url, buch=str(self.root),
+                                              dialog='false')), 0)
+        self.assertEqual({request['voice_path'] for request in engine.requests}, {'samples/Juri.mp3'})
+        meta = hb.yaml.safe_load((self.out / 'hoerbuch.yml').read_text(encoding='utf-8'))
+        self.assertFalse(meta['sprecher']['an'])
+
+    def test_true_schaltet_dialoge_ein(self):
+        cast_file(self.root, dialoge=False)
+        self.assertTrue(self.plan('--dialog', 'true'))
+        with Engine() as engine:
+            self.assertEqual(hb.main(run_args(self.chapter, self.out, engine.url, buch=str(self.root),
+                                              dialog='true')), 0)
+        self.assertIn('samples/Mina.mp3', [request['voice_path'] for request in engine.requests])
+
+    def test_ohne_angabe_gilt_das_buch(self):
+        cast_file(self.root, dialoge=True)
+        self.assertTrue(self.plan())
+        cast_file(self.root, dialoge=False)
+        self.assertFalse(self.plan())
+
+
+class DienstWechselTest(unittest.TestCase):
+    """Wiederverwendet wird nur, was mit demselben Dienst, derselben Stimme und demselben Dienstmodell entstand."""
+
+    KEY = 'geheim-testschluessel-123'
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.chapter = make_chapter(self.root, sections=2)
+        self.out = self.root / 'exports' / 'hoerbuch' / self.chapter.name    # dort sucht `freigabe`
+        patcher = mock.patch.object(hb, 'make_mp3', return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        cast_file(self.root, dialoge=False)
+        environ = mock.patch.dict('os.environ', {'ELEVENLABS_API_KEY': self.KEY})
+        environ.start()
+        self.addCleanup(environ.stop)
+
+    def args(self, **kw):
+        values = dict(dienst='elevenlabs', voice='el-erzaehler-01', engine='http://127.0.0.1:9',
+                      dienst_modell=hb.sprecher.ELEVENLABS_MODELL)
+        values.update(kw)
+        return run_args(self.chapter, self.out, values.pop('engine'), buch=str(self.root), **values)
+
+    def speak(self, service, **kw):
+        """Einen Dienstlauf mit Bestätigungsmarke fahren; liefert den Aufruf zurück."""
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            self.assertEqual(hb.main(self.args(**kw)), 3)
+        mark = re.search(r'--kosten-bestaetigt ([0-9a-f]+)', stdout.getvalue()).group(1)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(hb.main(self.args(kosten_bestaetigt=mark, **kw)), 0)
+        return service
+
+    def plan(self, *extra):
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            self.assertEqual(hb.main(['kosten', '--chapter', str(self.chapter), '--buch', str(self.root),
+                                      '--output', str(self.out), '--json', *extra]), 0)
+        return json.loads(stdout.getvalue())['kosten']
+
+    def test_lokal_nach_elevenlabs_ist_neu(self):
+        with Engine() as engine:
+            self.assertEqual(hb.main(run_args(self.chapter, self.out, engine.url, buch=str(self.root))), 0)
+        self.assertEqual(self.plan('--dienst', 'lokal')['neu'], [], 'lokal bleibt wiederverwendbar')
+        with ElevenLabs() as service, mock.patch.object(hb.sprecher, 'ELEVENLABS_BASE', service.url):
+            kosten = self.plan('--dienst', 'elevenlabs', '--voice', 'el-erzaehler-01')
+            self.assertEqual(kosten['neu'], [1, 2], 'anderer Dienst heißt neu')
+            self.assertEqual(kosten['wiederverwendet'], [])
+            self.speak(service)
+            self.assertEqual(len(service.posts()), 2)
+
+    def test_zurueck_auf_lokal_ist_neu(self):
+        with ElevenLabs() as service, mock.patch.object(hb.sprecher, 'ELEVENLABS_BASE', service.url):
+            self.speak(service)
+        self.assertEqual(self.plan('--dienst', 'lokal')['neu'], [1, 2], 'Rückweg ist auch neu')
+        with ElevenLabs() as service, mock.patch.object(hb.sprecher, 'ELEVENLABS_BASE', service.url):
+            self.assertEqual(self.plan('--dienst', 'elevenlabs', '--voice', 'el-erzaehler-01')['neu'], [],
+                             'derselbe Dienst nimmt wieder auf')
+
+    def test_stimmenwechsel_beim_dienst_ist_neu(self):
+        with ElevenLabs() as service, mock.patch.object(hb.sprecher, 'ELEVENLABS_BASE', service.url):
+            self.speak(service)
+            self.assertEqual(self.plan('--dienst', 'elevenlabs', '--voice', 'el-erzaehler-02')['neu'], [1, 2])
+            self.assertEqual(self.plan('--dienst', 'elevenlabs', '--voice', 'el-erzaehler-01')['neu'], [])
+
+    def test_modellwechsel_beim_dienst_ist_neu(self):
+        with ElevenLabs() as service, mock.patch.object(hb.sprecher, 'ELEVENLABS_BASE', service.url):
+            self.speak(service)
+            self.assertEqual(self.plan('--dienst', 'elevenlabs', '--voice', 'el-erzaehler-01')['neu'], [],
+                             'gleiches Modell nimmt wieder auf')
+            self.assertEqual(self.plan('--dienst', 'elevenlabs', '--voice', 'el-erzaehler-01',
+                                       '--dienst-modell', 'anderes-modell')['neu'], [1, 2])
+
+    def test_freigabe_nach_dienstlauf_ohne_dialoge(self):
+        with ElevenLabs() as service, mock.patch.object(hb.sprecher, 'ELEVENLABS_BASE', service.url):
+            self.speak(service)
+        self.assertEqual(hb.main(['freigabe', '--chapter', str(self.chapter), '--buch', str(self.root),
+                                  '--setzen', '--von', 'Peter']), 0)
+        self.assertEqual(hb.main(['freigabe', '--chapter', str(self.chapter), '--buch', str(self.root)]), 0)
+        with ElevenLabs() as service, mock.patch.object(hb.sprecher, 'ELEVENLABS_BASE', service.url):
+            self.speak(service, voice='el-erzaehler-02')
+        self.assertEqual(hb.main(['freigabe', '--chapter', str(self.chapter), '--buch', str(self.root)]), 1,
+                         'andere Stimme macht die Freigabe veraltet')
+
+    def test_abschnitte_aus_020_bleiben_gueltig(self):
+        with Engine() as engine:
+            self.assertEqual(hb.main(run_args(self.chapter, self.out, engine.url, buch=str(self.root))), 0)
+        self.assertEqual(self.plan('--dienst', 'lokal')['neu'], [])
+        meta_path = self.out / 'hoerbuch.yml'
+        meta = hb.yaml.safe_load(meta_path.read_text(encoding='utf-8'))
+        for key in ('dienst', 'dienst_modell', 'sprecher'):      # Stand aus 0.2.0: diese Angaben fehlen
+            meta.pop(key, None)
+        meta_path.write_text(hb.yaml.safe_dump(meta, allow_unicode=True, sort_keys=False), encoding='utf-8')
+        self.assertEqual(hb.main(['freigabe', '--chapter', str(self.chapter), '--buch', str(self.root),
+                                  '--setzen', '--von', 'Peter']), 0)
+        self.assertEqual(hb.main(['freigabe', '--chapter', str(self.chapter), '--buch', str(self.root)]), 0)
 
 
 if __name__ == '__main__':

@@ -82,7 +82,9 @@ Die lokale Engine bleibt die Vorgabe (`--dienst lokal`). `--dienst elevenlabs` s
 
 ## Einzelne Stellen neu erzeugen
 
-`run --neu <nummer>` vertont die genannten Abschnitte neu, auch wenn eine passende Datei liegt; alle anderen werden weiterhin wiederverwendet. `--section <datei> --neu <nummer>` erzeugt genau eine Stelle. Ohne `--neu` gilt die Wiederaufnahme über die Prüfsumme im WAV-Kommentar.
+`run --neu <nummer>` vertont die genannten Abschnitte neu, auch wenn eine passende Datei liegt; alle anderen werden weiterhin wiederverwendet. `--section <datei> --neu <nummer>` erzeugt genau eine Stelle. Ohne `--neu` gilt die Wiederaufnahme über die Prüfsumme im WAV-Kommentar; sie deckt seit 0.3.0 auch Dienst, Stimme und Dienstmodell ab. Ein Wechsel des Dienstes, der Stimme oder des Modells erzeugt die Abschnitte also neu, statt fertige Dateien eines anderen Dienstes zu übernehmen. Abschnitte aus 0.2.0 (lokale Engine, Stimme `Juri`) bleiben mit denselben Einstellungen gültig.
+
+`--dialog true|false` überstimmt `dialoge` aus `stimmen.yml` für diesen Lauf; ohne Angabe gilt das Buch.
 
 ## Daten im Buch
 

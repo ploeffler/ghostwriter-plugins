@@ -81,6 +81,7 @@ DECODER = {
 }
 VOICES = {'Juri': {'license': 'MIT', 'language': 'german', 'style': 'audiobook'}}
 DEFAULT_VOICE = 'Juri'
+LEGACY_PLAN = ['lokal', DEFAULT_VOICE, '', False]   # Vorgabe: Abschnitte aus 0.2.0 bleiben gültig
 ATTRIBUTION = 'Powered by TontaubeV1'
 LICENSE_URL = f'https://huggingface.co/{MODEL["repo"]}/blob/{MODEL["revision"]}/LICENSE'
 COMMERCIAL_FREE_EUR = 200000
@@ -232,13 +233,14 @@ def section_text(path, terms=None, plan=None):
     read = f'{title}.\n\n{spoken(body)}' if title else spoken(body)
     spoken_text, applied = apply_pronunciation(read, terms or {})
     teile, unklar = sprech_teile(spoken_text, plan)
+    text_sha = sprecher.plan_sha(teile) if teile else hashlib.sha256(spoken_text.encode('utf-8')).hexdigest()
     return {
         'path': path,
         'title': title,
         'text': spoken_text,
         'words': len(expected),
         'markers': len(MARKER.findall(body)),
-        'sha256': sprecher.plan_sha(teile) if teile else hashlib.sha256(spoken_text.encode('utf-8')).hexdigest(),
+        'sha256': sprech_sha(text_sha, plan),
         'aussprache': applied,
         'teile': teile,
         'unklar': unklar,
@@ -420,6 +422,20 @@ def chapter_fingerprint(chapter, wanted, terms, plan=None):
 
 # ---------------------------------------------------------------- Sprecher und Dienste
 
+def dialog_an(dialog, cast):
+    """Dialogeinstellung auswerten: `--dialog true|false` von der Kommandozeile, sonst das Buch."""
+    if dialog is None:
+        return bool(cast['dialoge'])
+    if isinstance(dialog, bool):
+        return dialog
+    text = str(dialog).strip().lower()
+    if text in ('true', 'ja', 'an', '1'):
+        return True
+    if text in ('false', 'nein', 'aus', '0', ''):
+        return False
+    raise UsageError(f'--dialog erwartet true oder false, nicht „{dialog}“')
+
+
 def sprechplan(base, dienst='lokal', voice='', dialog=None):
     """Wie gesprochen wird: Dienst, Erzählerstimme und Dialogeinstellung; die Zuordnung kommt aus dem Buch."""
     if dienst not in sprecher.DIENSTE:
@@ -427,7 +443,26 @@ def sprechplan(base, dienst='lokal', voice='', dialog=None):
     cast = sprecher.load_cast(base)
     return {'cast': cast, 'dienst': dienst,
             'voice': voice or cast['erzaehler'].get(dienst, ''),
-            'dialog': bool(cast['dialoge']) if dialog is None else bool(dialog)}
+            'dialog': dialog_an(dialog, cast)}
+
+
+def plan_kurz(plan):
+    """Dienst, Stimme, Dienstmodell und Dialogeinstellung – das ist die Kennung eines Abschnitts."""
+    modell = (plan.get('modell') or '') if plan['dienst'] != 'lokal' else ''
+    return [plan['dienst'], plan['voice'], modell, bool(plan['dialog'])]
+
+
+def sprech_sha(text_sha, plan):
+    """Prüfsumme eines Abschnitts: der Text und – außer bei der Vorgabe – wie er gesprochen wird.
+
+    Wiederverwendet wird nur, was mit demselben Dienst, derselben Stimme und demselben Dienstmodell
+    entstanden ist. Die Vorgabe (lokale Engine, Standardstimme, keine Dialoge) bleibt bei der reinen
+    Textprüfsumme, damit Abschnitte aus 0.2.0 mit derselben Stimme gültig bleiben.
+    """
+    if not plan or plan_kurz(plan) == LEGACY_PLAN:
+        return text_sha
+    kennung = '|'.join(str(item) for item in plan_kurz(plan))
+    return hashlib.sha256(f'{text_sha}|{kennung}'.encode('utf-8')).hexdigest()
 
 
 def sprech_teile(text, plan):
@@ -777,7 +812,7 @@ def run(args):
             report['reused'] += 1
             rows.append(row)
             _write(out, 'abschnitte.json', rows, report)
-            print(f'Abschnitt {number}: wiederverwendet (Text unverändert)', flush=True)
+            print(f'Abschnitt {number}: wiederverwendet (Text und Sprechweise unverändert)', flush=True)
             continue
         remaining = deadline - (time.monotonic() - started)
         if remaining < TIMEOUT_MIN_SECONDS:
@@ -1015,13 +1050,18 @@ def cmd_aussprache(args):
 
 
 def plan_aus_meta(meta, base):
-    """Sprechplan wie beim Lauf: Dienst, Stimme und Dialogeinstellung stehen in hoerbuch.yml."""
+    """Sprechplan wie beim Lauf: Dienst, Stimme, Dienstmodell und Dialogeinstellung aus hoerbuch.yml.
+
+    Ohne diese Angaben (Abschnitte aus 0.2.0) gilt die Vorgabe; so bleibt der Stand gleich.
+    """
     if not meta:
         return None
+    dienst = str(meta.get('dienst') or 'lokal')
+    if dienst not in sprecher.DIENSTE:
+        dienst = 'lokal'
     dialog = meta.get('sprecher') or {}
-    if not isinstance(dialog, dict) or not dialog.get('an'):
-        return None
-    plan = sprechplan(base, str(meta.get('dienst') or 'lokal'), str(meta.get('voice') or ''), True)
+    an = bool(dialog.get('an')) if isinstance(dialog, dict) else False
+    plan = sprechplan(base, dienst, str(meta.get('voice') or ''), an)
     plan['modell'] = str(meta.get('dienst_modell') or '')
     return plan
 
@@ -1055,8 +1095,8 @@ def cmd_freigabe(args):
             raise HoerbuchError(f'{Path(chapter).name} ist nur teilweise vertont (vollstaendig: false); '
                                 'erst das ganze Kapitel erzeugen')
         if str(meta.get('stand') or '') != fingerprint:
-            raise HoerbuchError(f'Der Lesetext von {Path(chapter).name} hat sich seit der Vertonung geändert '
-                                '(Stand passt nicht); erst neu vertonen, dann freigeben')
+            raise HoerbuchError(f'Lesetext oder Sprechweise von {Path(chapter).name} haben sich seit der Vertonung '
+                                'geändert (Stand passt nicht); erst neu vertonen, dann freigeben')
         path = approval_path(chapter, base)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(yaml.safe_dump({'chapter': Path(chapter).as_posix(), 'folder': Path(chapter).name,
@@ -1075,7 +1115,7 @@ def cmd_freigabe(args):
         print(f'✓ {Path(chapter).name}: freigegeben von {state["von"]} am {state["am"]} '
               f'({state["abschnitte"]} Abschnitte, Stand {state["stand"][:8]})')
     elif state['status'] == 'veraltet':
-        print(f'✗ {Path(chapter).name}: Freigabe veraltet – der Lesetext hat sich geändert '
+        print(f'✗ {Path(chapter).name}: Freigabe veraltet – Lesetext oder Sprechweise haben sich geändert '
               f'(freigegeben {state["stand"][:8]}, jetzt {fingerprint[:8]}). Neu anhören und neu freigeben.')
     else:
         print(f'✗ {Path(chapter).name}: nicht freigegeben')
