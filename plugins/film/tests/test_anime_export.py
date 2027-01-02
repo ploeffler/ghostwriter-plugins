@@ -1,6 +1,9 @@
 """Plugin film: Exportadapter für claude-make-an-anime (ploeffler/GhostWriter#523)."""
+import contextlib
 import hashlib
+import io
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -24,7 +27,7 @@ def schreibe(path, text):
     return path
 
 
-def buch_bauen(root, sprache='de', git=True):
+def buch_bauen(root, sprache='de', git=True, remote=None):
     """Kleines Buchgerüst: ein Kapitel, ein Abschnitt, zwei Figuren, ein Ort, Stil, eine Referenz, ein Film."""
     buch = Path(root) / 'buch'
     (buch / 'chapters' / '01-ankunft' / 'sections').mkdir(parents=True)
@@ -99,6 +102,9 @@ def buch_bauen(root, sprache='de', git=True):
         for befehl in (['init', '-q'], ['config', 'user.email', 'test@example.org'],
                        ['config', 'user.name', 'Test'], ['add', '.'], ['commit', '-qm', 'Buchstand']):
             subprocess.run(['git', '-C', str(buch), *befehl], check=True, capture_output=True)
+        if remote:
+            subprocess.run(['git', '-C', str(buch), 'remote', 'add', 'origin', remote], check=True,
+                           capture_output=True)
     return buch
 
 
@@ -206,7 +212,7 @@ class ExportTest(unittest.TestCase):
         self.assertEqual([s['id'] for s in herkunft['abschnitte']], ['sec-01-01-nebel'])
         self.assertEqual([c['id'] for c in herkunft['figuren']], ['char-mira', 'char-hans'])
         self.assertEqual(herkunft['zielsystem']['lizenz'], 'MIT')
-        self.assertEqual(herkunft['referenzen'][0]['kopie'], 'references/mira/ref-img-mira-34.png')
+        self.assertEqual(herkunft['referenzen'][0]['kopien'], ['references/mira/ref-img-mira-34.png'])
         self.assertTrue((paket(self.buch) / 'references/mira/ref-img-mira-34.png').is_file())
         self.assertTrue(all(len(v) == 64 for v in herkunft['dateien'].values()))
 
@@ -344,6 +350,164 @@ class ScriptTest(unittest.TestCase):
         fehlt = (paket(buch) / 'docs/FEHLT.md').read_text(encoding='utf-8')
         self.assertIn('Missing information', fehlt)
         self.assertIn('Why needed', fehlt)
+
+
+class ZugangsdatenTest(unittest.TestCase):
+    """Der Remote eines geklonten Buchordners trägt oft ein Token. Es gehört in keine Paketdatei."""
+
+    GEHEIM = 'ghp_GEHEIM123abc'
+    REMOTE = f'https://x-access-token:{GEHEIM}@github.com/ploeffler/beispielbuch.git?ref=main'
+
+    def test_slug_ohne_zugangsdaten(self):
+        for url, erwartet in (
+            (self.REMOTE, 'ploeffler/beispielbuch'),
+            ('https://github.com/ploeffler/beispielbuch', 'ploeffler/beispielbuch'),
+            ('https://user:pass@github.com/ploeffler/beispielbuch.git', 'ploeffler/beispielbuch'),
+            ('git@github.com:ploeffler/beispielbuch.git', 'ploeffler/beispielbuch'),
+            ('ssh://git@github.com/ploeffler/beispielbuch.git', 'ploeffler/beispielbuch'),
+            ('https://gitlab.example.org/gruppe/buch.git#main', 'gruppe/buch'),
+            ('/srv/git/buch.git', None),
+            ('../nachbar/buch', None),
+            ('', None),
+            (None, None),
+        ):
+            self.assertEqual(ax.repository_slug(url), erwartet, url)
+
+    def test_kein_token_in_irgendeiner_paketdatei(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        buch = buch_bauen(tmp, remote=self.REMOTE)
+        assert self.GEHEIM in subprocess.run(['git', '-C', str(buch), 'config', '--get', 'remote.origin.url'],
+                                             capture_output=True, text=True).stdout
+        puffer = io.StringIO()
+        with contextlib.redirect_stdout(puffer):
+            self.assertEqual(export(buch, '--referenzen', 'ref-img-mira-34'), 3)
+        p = paket(buch)
+        herkunft = yaml.safe_load((p / 'herkunft.yml').read_text(encoding='utf-8'))
+        self.assertEqual(herkunft['buch']['repository'], 'ploeffler/beispielbuch')
+        for datei in p.rglob('*'):
+            if not datei.is_file():
+                continue
+            inhalt = datei.read_bytes().decode('utf-8', errors='ignore')
+            for geheim in (self.GEHEIM, 'x-access-token', 'ref=main'):
+                self.assertNotIn(geheim, inhalt, f'{datei.relative_to(p)} enthält {geheim}')
+        self.assertNotIn(self.GEHEIM, puffer.getvalue())
+        self.assertNotIn('x-access-token', puffer.getvalue())
+
+
+class ForceTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.buch = buch_bauen(self.tmp)
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.p = paket(self.buch)
+
+    def test_nicht_mehr_gewaehlte_referenz_wird_entfernt(self):
+        self.assertEqual(export(self.buch, '--referenzen', 'ref-img-mira-34,ref-img-hof'), 3)
+        hof = self.p / 'references/ref-img-hof.png'          # Ortsbezug: gemeinsamer Pfad
+        self.assertTrue(hof.is_file())
+        puffer = io.StringIO()
+        with contextlib.redirect_stdout(puffer):
+            self.assertEqual(export(self.buch, '--referenzen', 'ref-img-mira-34', '--force'), 3)
+        self.assertFalse(hof.exists())
+        self.assertTrue((self.p / 'references/mira/ref-img-mira-34.png').is_file())
+        self.assertIn('references/ref-img-hof.png: entfernt', puffer.getvalue())
+        herkunft = yaml.safe_load((self.p / 'herkunft.yml').read_text(encoding='utf-8'))
+        self.assertEqual([r['id'] for r in herkunft['referenzen']], ['ref-img-mira-34'])
+        self.assertNotIn('references/ref-img-hof.png', herkunft['dateien'])
+
+    def test_von_hand_geaenderte_datei_bleibt_und_wird_gemeldet(self):
+        export(self.buch, '--referenzen', 'ref-img-mira-34,ref-img-hof')
+        hof = self.p / 'references/ref-img-hof.png'
+        hof.write_bytes(b'von Hand ersetzt')
+        puffer = io.StringIO()
+        with contextlib.redirect_stdout(puffer):
+            export(self.buch, '--referenzen', 'ref-img-mira-34', '--force')
+        self.assertTrue(hof.is_file())
+        self.assertIn('references/ref-img-hof.png: seit dem Export von Hand geändert, bleibt liegen', puffer.getvalue())
+
+    def test_fremde_datei_bleibt_und_wird_gemeldet(self):
+        export(self.buch, '--referenzen', 'ref-img-mira-34')
+        fremd = self.p / 'notizen.md'
+        fremd.write_text('eigene Notizen', encoding='utf-8')
+        puffer = io.StringIO()
+        with contextlib.redirect_stdout(puffer):
+            export(self.buch, '--referenzen', 'ref-img-mira-34', '--force')
+        self.assertTrue(fremd.is_file())
+        self.assertIn('notizen.md: nicht im Manifest, bleibt liegen', puffer.getvalue())
+
+    def test_alte_ortsblaetter_verschwinden_mit_der_auswahl(self):
+        self.assertEqual(export(self.buch, '--abschnitte', 'sec-01-01-nebel'), 3)
+        self.assertTrue((self.p / 'prompts/steg-loc-v1/01_ref_base.txt').is_file())
+        puffer = io.StringIO()
+        with contextlib.redirect_stdout(puffer):
+            self.assertEqual(export(self.buch, '--abschnitte', 'sec-01-02-licht', '--force'), 3)
+        self.assertFalse((self.p / 'prompts/steg-loc-v1/01_ref_base.txt').exists())
+        self.assertTrue((self.p / 'prompts/hof-loc-v1/01_ref_base.txt').is_file())
+        self.assertIn('prompts/steg-loc-v1/01_ref_base.txt: entfernt', puffer.getvalue())
+        self.assertFalse((self.p / 'prompts/steg-loc-v1').exists())
+
+    def test_kein_ausbruch_aus_dem_ausgabeordner(self):
+        export(self.buch, '--referenzen', 'ref-img-mira-34')
+        herkunft = yaml.safe_load((self.p / 'herkunft.yml').read_text(encoding='utf-8'))
+        herkunft['dateien']['../ausserhalb.txt'] = '0' * 64
+        herkunft['dateien']['/tmp/absolut.txt'] = '0' * 64
+        (self.p / 'herkunft.yml').write_text(yaml.safe_dump(herkunft, allow_unicode=True, sort_keys=False),
+                                             encoding='utf-8')
+        ausserhalb = self.buch / 'ausserhalb.txt'
+        ausserhalb.write_text('bleibt', encoding='utf-8')
+        puffer = io.StringIO()
+        with contextlib.redirect_stdout(puffer):
+            export(self.buch, '--referenzen', 'ref-img-mira-34', '--force')
+        self.assertTrue(ausserhalb.is_file())
+        self.assertIn('../ausserhalb.txt: Pfad außerhalb des Ausgabeordners, nicht gelöscht', puffer.getvalue())
+        self.assertIn('/tmp/absolut.txt: Pfad außerhalb des Ausgabeordners, nicht gelöscht', puffer.getvalue())
+
+
+class ReferenzpfadeTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.buch = buch_bauen(self.tmp)
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def zwei_personen(self):
+        yml = self.buch / 'reference-images/ref-img-mira-34.yml'
+        daten = yaml.safe_load(yml.read_text(encoding='utf-8'))
+        daten['links'] = [{'kind': 'person', 'id': 'char-mira'}, {'kind': 'person', 'id': 'char-hans'}]
+        yml.write_text(yaml.safe_dump(daten, allow_unicode=True, sort_keys=False), encoding='utf-8')
+
+    def test_jede_figur_hat_ihre_kopie(self):
+        self.zwei_personen()
+        export(self.buch, '--referenzen', 'ref-img-mira-34')
+        p = paket(self.buch)
+        for figur in ('mira', 'hans'):
+            self.assertTrue((p / f'references/{figur}/ref-img-mira-34.png').is_file(), figur)
+        cast = yaml.safe_load((p / 'config/cast.yml').read_text(encoding='utf-8'))
+        self.assertEqual(cast['mira']['photos'], ['references/mira/ref-img-mira-34.png'])
+        self.assertEqual(cast['hans']['photos'], ['references/hans/ref-img-mira-34.png'])
+        herkunft = yaml.safe_load((p / 'herkunft.yml').read_text(encoding='utf-8'))
+        self.assertEqual(herkunft['referenzen'][0]['kopien'],
+                         ['references/mira/ref-img-mira-34.png', 'references/hans/ref-img-mira-34.png'])
+
+    def test_jeder_genannte_pfad_existiert(self):
+        self.zwei_personen()
+        export(self.buch, '--referenzen', 'ref-img-mira-34,ref-img-hof')
+        p = paket(self.buch)
+        pfade = []
+        for char in (yaml.safe_load((p / 'config/cast.yml').read_text(encoding='utf-8')) or {}).values():
+            pfade += list(char.get('photos') or [])
+        rb = (p / 'config/generations.rb').read_text(encoding='utf-8')
+        pfade += re.findall(r'"(references/[^"]+)"', rb)
+        self.assertTrue(pfade)
+        for pfad in pfade:
+            self.assertTrue((p / pfad).is_file(), f'{pfad} fehlt im Paket')
+
+    def test_ohne_personenbezug_gemeinsamer_pfad(self):
+        export(self.buch, '--referenzen', 'ref-img-hof')
+        p = paket(self.buch)
+        self.assertTrue((p / 'references/ref-img-hof.png').is_file())
+        herkunft = yaml.safe_load((p / 'herkunft.yml').read_text(encoding='utf-8'))
+        self.assertEqual(herkunft['referenzen'][0]['kopien'], ['references/ref-img-hof.png'])
 
 
 class ZielsystemTest(unittest.TestCase):

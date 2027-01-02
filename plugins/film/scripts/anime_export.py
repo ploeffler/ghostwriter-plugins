@@ -505,6 +505,39 @@ def load_film(book, film_id):
     }
 
 
+SCHEMA = re.compile(r'^[a-z][a-z0-9+.-]*://', re.I)
+SCP_FORM = re.compile(r'^[^:@/\s]+@(?P<host>[^:/\s]+):(?P<pfad>.+)$')
+
+
+def repository_slug(url):
+    """Nur „owner/repo“ aus einer Remote-Adresse („https://x-access-token:TOKEN@github.com/o/r.git“ → „o/r“).
+
+    Geklonte Ordner tragen im Remote oft Zugangsdaten; die gehören in kein Manifest, in keine Ausgabe und in
+    keinen Commit. Erkannt werden https, ssh, git, die scp-Form und lokale Pfade (dort: keine Angabe).
+    """
+    if not url or not str(url).strip():
+        return None
+    text = str(url).strip()
+    m = SCP_FORM.match(text)
+    if m:
+        text = f'{m.group("host")}/{m.group("pfad")}'
+    elif SCHEMA.match(text):
+        text = SCHEMA.sub('', text, count=1)
+    elif text.startswith(('/', './', '../', '~')) or ':' not in text.split('/', 1)[0]:
+        return None                      # lokaler Pfad: keine Owner/Repo-Angabe erfinden
+    text = text.split('#', 1)[0].split('?', 1)[0]
+    kopf, _, rest = text.partition('/')
+    if '@' in kopf:
+        kopf = kopf.rsplit('@', 1)[1]    # Benutzer, Passwort und Token fallen weg
+    teile = [t for t in f'{kopf}/{rest}'.split('/') if t]
+    if len(teile) >= 3:
+        teile = teile[1:]                # Host weg: es bleibt owner/repo
+    if not teile:
+        return None
+    slug = '/'.join(teile[:2])
+    return slug[:-4] if slug.endswith('.git') else slug
+
+
 def git_state(book):
     """Herkunft aus Git. Der eigene Ausgabeordner zählt nicht als Änderung, sonst wäre jedes Paket sofort schmutzig."""
     def run(*args):
@@ -516,7 +549,7 @@ def git_state(book):
     return {
         'commit': run('rev-parse', 'HEAD'),
         'branch': run('rev-parse', '--abbrev-ref', 'HEAD'),
-        'repository': run('config', '--get', 'remote.origin.url'),
+        'repository': repository_slug(run('config', '--get', 'remote.origin.url')),
         # Git fasst einen ganz neuen Ordner als `?? exports/` zusammen: deshalb der oberste Ordner.
         'schmutzig': any(not zeile[3:].lstrip('"').startswith(AUSGABE.parts[0])
                          for zeile in (run('status', '--porcelain') or '').splitlines() if zeile.strip()),
@@ -686,6 +719,17 @@ def reference_target(ref, char_id_value):
     return f'references/{cast_id(char_id_value)}/{ref["id"]}{ref["endung"]}'
 
 
+def reference_targets(ref, cast_ids):
+    """Alle Kopien einer Referenz: je beteiligter Besetzungsfigur ein Ordner, sonst ein gemeinsamer Pfad.
+
+    Ein Bild kann mehreren Personen zugeordnet sein (#417). Jede Figur braucht ihren Pfad im Paket,
+    sonst zeigt `cast.yml` für die zweite Figur ins Leere."""
+    betroffen = [c for c in (cast_ids or []) if c in ref['figuren']]
+    if not betroffen:
+        return [f'references/{ref["id"]}{ref["endung"]}']
+    return [reference_target(ref, c) for c in betroffen]
+
+
 def scene_run(film):
     name = re.sub(r'[^a-z0-9-]+', '-', str(film['id']).lower()).strip('-') or 'szene'
     return f'{name}-s01'
@@ -853,7 +897,7 @@ def herkunft_manifest(book, film, sections, characters, places, style, reference
         'referenzen': [{'id': r['id'], 'datei': r['datei'], 'sha256': r['sha256'], 'rollen': r['rollen'],
                         'status': r['status'], 'herkunft': r['herkunft'], 'lizenz': r['lizenz'],
                         'einverstaendnis': r['einverstaendnis'], 'figuren': r['figuren'],
-                        'kopie': reference_target(r, r['figuren'][0]) if r['figuren'] else f'references/{r["id"]}{r["endung"]}'}
+                        'kopien': reference_targets(r, [c['id'] for c in characters])}
                        for r in references],
         'aufrufe': aufrufe,
         'erzeugt': {'am': stand, 'werkzeug': 'plugins/film/scripts/anime_export.py', 'plugin_version': PLUGIN_VERSION},
@@ -1206,18 +1250,70 @@ def build_package(book, args):
                                        gaps, lang, stand, style)
     dateien['docs/FEHLT.md'] = fehlt_doc(gaps, lang)
     for ref in references:
-        ziel = reference_target(ref, ref['figuren'][0]) if ref['figuren'] else f'references/{ref["id"]}{ref["endung"]}'
-        dateien[ziel] = ref['bild'].read_bytes()
+        inhalt = ref['bild'].read_bytes()
+        for ziel in reference_targets(ref, [c['id'] for c in characters]):
+            dateien[ziel] = inhalt
 
     manifest = herkunft_manifest(book, film, sections, characters, places, style, references, auftrag, aufrufe,
                                  {}, git, stand)
     return dateien, gaps, manifest
 
 
+def sicherer_pfad(outdir, rel):
+    """Pfad innerhalb des Ausgabeordners oder None (kein `..`, nicht absolut, kein Ausbruch über Symbole)."""
+    teile = Path(str(rel))
+    if teile.is_absolute() or not teile.parts or '..' in teile.parts:
+        return None
+    ziel = (outdir / teile).resolve()
+    if outdir.resolve() not in ziel.parents:
+        return None
+    return ziel
+
+
+def aufraeumen(outdir, alt, behalten):
+    """Beim Überschreiben die eigenen alten Paketdateien entfernen, die nicht mehr erzeugt werden.
+
+    Gelöscht wird nur, was das vorhandene `herkunft.yml` als eigene Datei führt und seit dem Export
+    unverändert ist. Alles andere bleibt liegen und wird gemeldet: von Hand geändert, nicht im Manifest,
+    oder außerhalb des Ausgabeordners."""
+    meldungen = []
+    alt_dateien = {str(k): v for k, v in ((alt.get('dateien') or {}) if isinstance(alt, dict) else {}).items()}
+    for rel, soll in alt_dateien.items():
+        if rel in behalten:
+            continue
+        pfad = sicherer_pfad(outdir, rel)
+        if pfad is None:
+            meldungen.append(f'{rel}: Pfad außerhalb des Ausgabeordners, nicht gelöscht')
+            continue
+        if not pfad.is_file():
+            continue
+        if soll and sha256_file(pfad) != soll:
+            meldungen.append(f'{rel}: seit dem Export von Hand geändert, bleibt liegen')
+            continue
+        pfad.unlink()
+        meldungen.append(f'{rel}: entfernt (nicht mehr Teil des Pakets)')
+        for ordner in list(pfad.parents):
+            if ordner == outdir.resolve() or not ordner.is_dir() or any(ordner.iterdir()):
+                continue
+            ordner.rmdir()          # leere Ordner (etwa references/<figur>/) verschwinden mit
+    for pfad in sorted(outdir.rglob('*')):
+        if not pfad.is_file():
+            continue
+        rel = pfad.relative_to(outdir).as_posix()
+        if rel != 'herkunft.yml' and rel not in alt_dateien:
+            meldungen.append(f'{rel}: nicht im Manifest, bleibt liegen')
+    return meldungen
+
+
 def write_package(outdir, dateien, manifest, force=False):
+    """Paket schreiben. Gibt (Ordner, Meldungen) zurück; räumt bei `force` nur eigene, unveränderte Altdateien ab."""
     outdir = Path(outdir)
-    if outdir.exists() and any(outdir.iterdir()) and not force:
+    meldungen = []
+    vorhanden = outdir.exists() and any(outdir.iterdir())
+    if vorhanden and not force:
         raise ExportError(f'{outdir} ist nicht leer; mit --force überschreiben')
+    if force and vorhanden:
+        meldungen = aufraeumen(outdir, read_yaml(outdir / 'herkunft.yml', {}) or {}, set(dateien) | {'herkunft.yml'})
     hashes = {}
     for rel, inhalt in dateien.items():
         pfad = outdir / rel
@@ -1232,7 +1328,7 @@ def write_package(outdir, dateien, manifest, force=False):
     text = '# Herkunft des Produktionspakets (Plugin film, ploeffler/GhostWriter#523).\n' + \
         yaml.safe_dump(manifest, allow_unicode=True, sort_keys=False, width=120)
     (outdir / 'herkunft.yml').write_text(text, encoding='utf-8')
-    return outdir
+    return outdir, meldungen
 
 
 # ---------- Prüfen ----------
@@ -1336,8 +1432,10 @@ def cmd_export(book_pfad, args):
     book = load_book(book_pfad)
     dateien, gaps, manifest = build_package(book, args)
     ziel_ordner = Path(args.ausgabe) if args.ausgabe else Path(book_pfad) / AUSGABE / f'anime-{args.film}'
-    write_package(ziel_ordner, dateien, manifest, force=args.force)
+    _, meldungen = write_package(ziel_ordner, dateien, manifest, force=args.force)
     print(f'Paket geschrieben: {ziel_ordner}')
+    for zeile in meldungen:
+        print(f'  Hinweis: {zeile}')
     print(f'Dateien: {len(dateien) + 1} · Abschnitte: {len(manifest["abschnitte"])} · '
           f'Figuren: {len(manifest["figuren"])} · Orte: {len(manifest["schauplaetze"])} · '
           f'Referenzen: {len(manifest["referenzen"])}')

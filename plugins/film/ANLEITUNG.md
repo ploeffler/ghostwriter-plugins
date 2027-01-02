@@ -159,6 +159,7 @@ python scripts/anime_export.py <buch> export --film <film-id> \
 - `--referenzen` ist die **ausdrückliche Auswahl** der Referenzbilder; ohne Angabe kommen keine ins Paket (`status`, Lizenz und Einverständnis stehen dann als offene Punkte im Paket).
 - `--wiederholungen` ist die Wiederholungsgrenze je Posten; fehlt sie, steht sie offen im Plan.
 - `--ausgabe` überschreibt den Zielordner (Vorgabe `exports/film/anime-<film-id>/` im Buch).
+- `--force` überschreibt ein vorhandenes Paket und entfernt dabei die eigenen Altdateien, die der neue Lauf nicht mehr erzeugt (etwa ein Referenzbild, das nicht mehr gewählt ist). Gelöscht wird nur, was im alten `herkunft.yml` steht, im Ausgabeordner liegt und seit dem Export unverändert ist. Von Hand geänderte und fremde Dateien bleiben liegen; der Lauf meldet sie als Hinweis.
 - Rückgabewerte: `0` alles belegt, `3` Paket geschrieben mit offenen Angaben, `2` nichts geschrieben (Fehler).
 
 ### Was im Paket steht
@@ -177,8 +178,8 @@ python scripts/anime_export.py <buch> export --film <film-id> \
 | `docs/BRIEF.md` | Ziel, Laufzeit, Sprache, Format, Auswahl, Freigabegrenze |
 | `docs/PLAN.md` | Plan nach der Vorlage des Zielsystems: Besetzung, Schauplätze, Einstellungen, geschätzte Aufrufe, Budget, Wiederholungsgrenze |
 | `docs/FEHLT.md` | jede fehlende Angabe mit Ort, Wirkung und wer sie füllt |
-| `herkunft.yml` | Buch, Branch, Commit, stabile IDs, Prüfsummen aller beteiligten Dateien, Zielsystem-Stand, Aufrufzählung, Prüfsummen der Paketdateien |
-| `references/<cast>/<ref-img-…>` | Kopie der ausdrücklich gewählten Referenzbilder |
+| `herkunft.yml` | Buch und Repository (nur `owner/repo`, ohne Benutzer, Passwort, Token und Query), Branch, Commit, stabile IDs, Prüfsummen aller beteiligten Dateien, Zielsystem-Stand, Aufrufzählung, Prüfsummen der Paketdateien |
+| `references/<cast>/<ref-img-…>` | Kopie der ausdrücklich gewählten Referenzbilder, je beteiligter Besetzungsfigur eine; ohne Personenbezug `references/<ref-img-…>` |
 | `README.md` | wie das Paket ins Zielsystem kommt, und seine Grenzen |
 
 Der Adapter erfindet nichts: Keyframe- und Einstellungs-Prompts, Stimmen und Musik sind Gestaltung und stehen im Paket als **sichtbar offenes Pflichtfeld** („OFFEN: …“). Figurenfakten kommen ausschließlich aus `characters/<id>.md`; fehlt ein Feld, steht die Lücke im Blatt und in `docs/FEHLT.md`. Fehlt zu einer Figur des Storyboards das Profil, wird sie gemeldet statt ergänzt.
