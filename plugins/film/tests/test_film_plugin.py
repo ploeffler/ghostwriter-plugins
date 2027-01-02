@@ -22,11 +22,13 @@ class FilmPluginTest(unittest.TestCase):
 class ScriptsDocumentedTest(unittest.TestCase):
     def test_anleitung_nennt_die_skripte(self):
         anleitung = (PLUGIN / 'ANLEITUNG.md').read_text(encoding='utf-8')
-        for name in ('film_tools.py', 'film_qa.py'):
+        for name in ('film_tools.py', 'film_qa.py', 'anime_export.py'):
             self.assertTrue((PLUGIN / 'scripts' / name).is_file())
             self.assertIn(name, anleitung)
         for cmd in ('init', 'check', 'status', 'budget', 'gate', 'record', 'enqueued', 'state', 'preflight', 'cutplan', 'connection'):
             self.assertIn(f'film_tools.py {cmd}', (PLUGIN / 'scripts' / 'film_tools.py').read_text(encoding='utf-8'))
+        for cmd in ('list', 'export', 'verify'):
+            self.assertIn(f'anime_export.py <buch> {cmd}', anleitung)
 
     def test_vorlagen_vorhanden(self):
         for name in ('film.yml', 'budget.yml', 'vorpruefung.yml', 'prompt-vorlagen.md', 'uebergabe.md', 'lernprotokoll.md'):
