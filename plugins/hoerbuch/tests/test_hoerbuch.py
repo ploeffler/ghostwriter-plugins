@@ -420,6 +420,255 @@ class RunTest(unittest.TestCase):
         self.assertEqual(code, 0)
 
 
+def book_meta(root, figures=(), places=(), terms=()):
+    """Buchangaben für die Aussprache anlegen: Figuren (ghostwriter.yml), Orte, Begriffsliste (#75)."""
+    root.mkdir(parents=True, exist_ok=True)
+    config = {'project': {'title': 'Testbuch'}}
+    if figures:
+        config['characters'] = [{'id': f'char-{name.lower()}', 'name': name,
+                                 'path': f'characters/char-{name.lower()}.md'} for name in figures]
+    (root / 'ghostwriter.yml').write_text(hb.yaml.safe_dump(config, allow_unicode=True), encoding='utf-8')
+    if places:
+        (root / 'story').mkdir(exist_ok=True)
+        (root / 'story' / 'places.yml').write_text(hb.yaml.safe_dump(
+            {'places': [{'id': f'pl-{name.lower()}', 'name': name} for name in places]}, allow_unicode=True),
+            encoding='utf-8')
+    if terms:
+        (root / 'translation').mkdir(exist_ok=True)
+        (root / 'translation' / 'terms.yml').write_text(hb.yaml.safe_dump(
+            {'language': 'en', 'terms': [{'source': source, 'target': target, 'kind': kind}
+                                         for source, target, kind in terms]}, allow_unicode=True),
+            encoding='utf-8')
+    return root
+
+
+class AusspracheTest(unittest.TestCase):
+    """Aussprache aus der Begriffsliste: vorab bestätigt, im Buch gespeichert, im Lesetext eingesetzt."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.chapter = make_chapter(self.root)
+        self.out = self.root / 'ergebnis'
+        patcher = mock.patch.object(hb, 'make_mp3', return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def pronunciation(self, *pairs, von='Peter'):
+        for begriff, sprech in pairs:
+            self.assertEqual(hb.main(['aussprache', '--buch', str(self.root), '--setzen', begriff,
+                                      '--sprech', sprech, '--von', von]), 0)
+
+    def test_begriffe_aus_begriffsliste_figuren_und_orten(self):
+        book_meta(self.root, figures=('Moira',), places=('Tannbach',),
+                  terms=(('Hirnforschung', 'brain research', 'term'), ('Du', 'you', 'address'),
+                         ('Synapse', 'synapse', 'keep'), ('Moira', 'Moira', 'name')))
+        terms = hb.book_terms(self.root)
+        self.assertEqual([item['begriff'] for item in terms], ['Hirnforschung', 'Moira', 'Tannbach'])
+        self.assertEqual([item['quelle'] for item in terms], ['Begriff', 'Figur', 'Ort'])
+
+    def test_sprechweise_wird_eingesetzt_und_gezaehlt(self):
+        entries = hb.load_pronunciation(self.root)
+        self.assertEqual(entries, {})
+        self.pronunciation(('Moira', 'Moi-ra'))
+        entries = hb.load_pronunciation(self.root)
+        text, applied = hb.apply_pronunciation('Moira und moira und Moira.', entries)
+        self.assertEqual(text, 'Moi-ra und Moi-ra und Moi-ra.')
+        self.assertEqual(applied, [{'begriff': 'Moira', 'sprech': 'Moi-ra', 'anzahl': 3}])
+
+    def test_laengster_begriff_gewinnt_und_nichts_wird_doppelt_ersetzt(self):
+        self.pronunciation(('Tannbach', 'Tannbach'), ('Tannbacher Höhe', 'Hö-he'), ('Mira', 'X'))
+        entries = hb.load_pronunciation(self.root)
+        entries['moira'] = {'begriff': 'Moira', 'sprech': 'Mira', 'von': '', 'am': '', 'notiz': ''}
+        text, _ = hb.apply_pronunciation('Die Tannbacher Höhe und Moira.', entries)
+        self.assertEqual(text, 'Die Hö-he und Mira.', 'kein Ersetzen im Ersetzten')
+
+    def test_wortvergleich_prueft_das_manuskript_nicht_die_sprechweise(self):
+        path = self.root / 'chapters' / '01-testkapitel' / 'sections' / '01-abschnitt-1.md'
+        path.write_text(path.read_text(encoding='utf-8').replace('Der erste Satz steht hier.',
+                                                                  'Moira geht nach Tannbach.'),
+                        encoding='utf-8')
+        ohne = hb.section_text(path)
+        entries = {'moira': {'begriff': 'Moira', 'sprech': 'Moi ra', 'von': 'Peter', 'am': '', 'notiz': ''}}
+        mit = hb.section_text(path, entries)      # Sprechweise zerlegt das Wort in zwei
+        self.assertIn('Moi ra geht', mit['text'])
+        self.assertNotEqual(ohne['sha256'], mit['sha256'])
+        self.assertEqual(mit['aussprache'], [{'begriff': 'Moira', 'sprech': 'Moi ra', 'anzahl': 1}])
+        self.assertTrue(hb.compare(path)['gleich'])
+
+    def test_offene_begriffe_halten_den_lauf_an_der_freigabe(self):
+        book_meta(self.root, figures=('Moira',))
+        path = self.root / 'chapters' / '01-testkapitel' / 'sections' / '01-abschnitt-1.md'
+        path.write_text(path.read_text(encoding='utf-8').replace('Der erste Satz steht hier.',
+                                                                  'Moira geht los.'), encoding='utf-8')
+        self.assertEqual(hb.main(['aussprache', '--buch', str(self.root), '--chapter',
+                                  str(self.chapter), '--offen']), 1)
+        self.pronunciation(('Moira', 'Moi-ra'))
+        self.assertEqual(hb.main(['aussprache', '--buch', str(self.root), '--chapter',
+                                  str(self.chapter), '--offen']), 0)
+
+    def test_aussprache_steht_im_lesetext_und_in_den_metadaten(self):
+        book_meta(self.root, figures=('Moira',))
+        path = self.root / 'chapters' / '01-testkapitel' / 'sections' / '01-abschnitt-1.md'
+        path.write_text(path.read_text(encoding='utf-8').replace('Der erste Satz steht hier.',
+                                                                  'Moira geht los.'), encoding='utf-8')
+        self.pronunciation(('Moira', 'Moi-ra'))
+        with Engine() as engine:
+            self.assertEqual(hb.main(run_args(self.chapter, self.out, engine.url, buch=str(self.root))), 0)
+        self.assertIn('Moi-ra geht los', engine.requests[0]['text'])
+        self.assertIn('Moi-ra geht los', (self.out / 'lesetext.txt').read_text(encoding='utf-8'))
+        meta = hb.yaml.safe_load((self.out / 'hoerbuch.yml').read_text(encoding='utf-8'))
+        self.assertEqual(meta['aussprache']['angewandt'],
+                         [{'begriff': 'Moira', 'sprech': 'Moi-ra', 'anzahl': 1}])
+        self.assertEqual(meta['aussprache']['offen'], [])
+        self.assertEqual(meta['aussprache']['datei'], 'exports/hoerbuch/aussprache.yml')
+
+    def test_unbestaetigte_begriffe_stehen_als_hinweis_in_den_metadaten(self):
+        book_meta(self.root, figures=('Moira',))
+        path = self.root / 'chapters' / '01-testkapitel' / 'sections' / '01-abschnitt-1.md'
+        path.write_text(path.read_text(encoding='utf-8').replace('Der erste Satz steht hier.',
+                                                                  'Moira geht los.'), encoding='utf-8')
+        stdout = io.StringIO()
+        with Engine() as engine, contextlib.redirect_stdout(stdout):
+            self.assertEqual(hb.main(run_args(self.chapter, self.out, engine.url, buch=str(self.root))), 0)
+        self.assertIn('::warning::Aussprache noch nicht bestätigt: Moira', stdout.getvalue())
+        meta = hb.yaml.safe_load((self.out / 'hoerbuch.yml').read_text(encoding='utf-8'))
+        self.assertEqual(meta['aussprache']['offen'], ['Moira'])
+        self.assertEqual(meta['aussprache']['angewandt'], [])
+
+    def test_geaenderte_aussprache_wird_neu_vertont(self):
+        book_meta(self.root, figures=('Moira',))
+        path = self.root / 'chapters' / '01-testkapitel' / 'sections' / '01-abschnitt-1.md'
+        path.write_text(path.read_text(encoding='utf-8').replace('Der erste Satz steht hier.',
+                                                                  'Moira geht los.'), encoding='utf-8')
+        self.pronunciation(('Moira', 'Moi-ra'))
+        with Engine() as engine:
+            hb.main(run_args(self.chapter, self.out, engine.url, buch=str(self.root)))
+            self.pronunciation(('Moira', 'Mo-ira'))
+            before = len(engine.requests)
+            self.assertEqual(hb.main(run_args(self.chapter, self.out, engine.url, buch=str(self.root))), 0)
+        self.assertEqual(len(engine.requests) - before, 1, 'neue Sprechweise ist neuer Text')
+        self.assertIn('Mo-ira geht los', engine.requests[-1]['text'])
+
+    def test_ohne_liste_bleibt_der_lesetext_wie_bisher(self):
+        code = hb.main(['prepare', '--chapter', str(self.chapter), '--output', str(self.out),
+                        '--buch', str(self.root)])
+        self.assertEqual(code, 0)
+        self.assertIn('Der erste Satz steht hier.', (self.out / 'lesetext.txt').read_text(encoding='utf-8'))
+        self.assertFalse((self.root / 'exports' / 'hoerbuch' / 'aussprache.yml').exists())
+
+    def test_setzen_und_entfernen(self):
+        self.pronunciation(('Moira', 'Moi-ra'))
+        path = self.root / 'exports' / 'hoerbuch' / 'aussprache.yml'
+        data = hb.yaml.safe_load(path.read_text(encoding='utf-8'))
+        self.assertEqual(data['terms'][0]['begriff'], 'Moira')
+        self.assertEqual(data['terms'][0]['sprech'], 'Moi-ra')
+        self.assertEqual(data['terms'][0]['von'], 'Peter')
+        self.assertRegex(data['terms'][0]['am'], r'^\d{4}-\d{2}-\d{2}$')
+        self.assertEqual(hb.main(['aussprache', '--buch', str(self.root), '--entfernen', 'Moira']), 0)
+        self.assertEqual(hb.load_pronunciation(self.root), {})
+        self.assertEqual(hb.main(['aussprache', '--buch', str(self.root), '--entfernen', 'Moira']), 2)
+
+    def test_setzen_braucht_eine_sprechweise(self):
+        self.assertEqual(hb.main(['aussprache', '--buch', str(self.root), '--setzen', 'Moira']), 2)
+
+
+class FreigabeTest(unittest.TestCase):
+    """Freigabe je Kapitel: erst nach vollständiger Vertonung, nach Hörkontrolle, im Buch gespeichert."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.chapter = make_chapter(self.root)
+        self.out = self.root / 'exports' / 'hoerbuch' / '01-testkapitel'
+        patcher = mock.patch.object(hb, 'make_mp3', return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def freigabe(self, *extra):
+        return hb.main(['freigabe', '--chapter', str(self.chapter), '--buch', str(self.root), *extra])
+
+    def vertonen(self, **kw):
+        with Engine() as engine:
+            code = hb.main(run_args(self.chapter, self.out, engine.url, buch=str(self.root), **kw))
+        self.assertEqual(code, 0)
+        return hb.yaml.safe_load((self.out / 'hoerbuch.yml').read_text(encoding='utf-8'))
+
+    def test_ohne_freigabe_ist_das_kapitel_offen(self):
+        self.assertEqual(self.freigabe(), 1)
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            self.assertEqual(self.freigabe(), 1)
+        self.assertIn('nicht freigegeben', stdout.getvalue())
+
+    def test_freigabe_nach_der_hoerkontrolle(self):
+        meta = self.vertonen()
+        self.assertEqual(self.freigabe('--setzen', '--von', 'Peter'), 0)
+        data = hb.yaml.safe_load((self.out / 'freigabe.yml').read_text(encoding='utf-8'))
+        self.assertEqual(data['stand'], meta['stand'])
+        self.assertEqual(data['von'], 'Peter')
+        self.assertEqual(data['abschnitte'], 3)
+        self.assertEqual(self.freigabe(), 0)
+        self.assertEqual(self.vertonen()['freigabe']['status'], 'freigegeben')
+
+    def test_freigabe_braucht_einen_namen(self):
+        self.vertonen()
+        self.assertEqual(self.freigabe('--setzen'), 2)
+
+    def test_freigabe_erst_nach_der_vertonung(self):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            self.assertEqual(self.freigabe('--setzen', '--von', 'Peter'), 1)
+        self.assertIn('ist nicht vertont', stderr.getvalue())
+
+    def test_freigabe_erst_fuer_das_ganze_kapitel(self):
+        file = self.chapter / 'sections' / '01-abschnitt-1.md'
+        self.vertonen(section=str(file), vollstaendig='false')
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            self.assertEqual(self.freigabe('--setzen', '--von', 'Peter'), 1)
+        self.assertIn('nur teilweise vertont', stderr.getvalue())
+
+    def test_geaenderter_text_macht_die_freigabe_veraltet(self):
+        self.vertonen()
+        self.assertEqual(self.freigabe('--setzen', '--von', 'Peter'), 0)
+        path = self.chapter / 'sections' / '02-abschnitt-2.md'
+        path.write_text(path.read_text(encoding='utf-8').replace('Ein Satz mit', 'Ein neuer Satz mit'),
+                        encoding='utf-8')
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            self.assertEqual(self.freigabe(), 1)
+        self.assertIn('Freigabe veraltet', stdout.getvalue())
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            self.assertEqual(self.freigabe('--setzen', '--von', 'Peter'), 1)
+        self.assertIn('Stand passt nicht', stderr.getvalue())
+        self.assertEqual(self.vertonen()['freigabe']['status'], 'veraltet')
+
+    def test_freigabe_zuruecknehmen(self):
+        self.vertonen()
+        self.assertEqual(self.freigabe('--setzen', '--von', 'Peter'), 0)
+        self.assertEqual(self.freigabe('--zuruecknehmen'), 0)
+        self.assertFalse((self.out / 'freigabe.yml').exists())
+        self.assertEqual(self.freigabe(), 1)
+        self.assertEqual(self.freigabe('--zuruecknehmen'), 0)
+
+    def test_freigabe_erst_nach_bestaetigter_aussprache(self):
+        book_meta(self.root, figures=('Moira',))
+        path = self.chapter / 'sections' / '01-abschnitt-1.md'
+        path.write_text(path.read_text(encoding='utf-8').replace('Der erste Satz steht hier.',
+                                                                  'Moira geht los.'), encoding='utf-8')
+        self.vertonen()
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            self.assertEqual(self.freigabe('--setzen', '--von', 'Peter'), 1)
+        self.assertIn('Aussprache zuerst bestätigen', stderr.getvalue())
+        self.assertEqual(hb.main(['aussprache', '--buch', str(self.root), '--setzen', 'Moira',
+                                  '--sprech', 'Moi-ra', '--von', 'Peter']), 0)
+        self.vertonen()      # neuer Lesetext, also neu vertonen
+        self.assertEqual(self.freigabe('--setzen', '--von', 'Peter'), 0)
+
+
 class PluginTest(unittest.TestCase):
     def test_pflichtdateien(self):
         for name in ('plugin.yml', 'README.md', 'README.en.md', 'ANLEITUNG.md', 'ANLEITUNG.en.md',
@@ -429,11 +678,11 @@ class PluginTest(unittest.TestCase):
     def test_kennung_und_version(self):
         meta = hb.yaml.safe_load((PLUGIN / 'plugin.yml').read_text(encoding='utf-8'))
         self.assertEqual(meta['name'], 'hoerbuch')
-        self.assertEqual(meta['version'], '0.1.0')
+        self.assertEqual(meta['version'], '0.2.0')
         self.assertEqual(meta['title']['de'], 'Hörbuch')
         self.assertEqual(meta['title']['en'], 'Audiobook')
         self.assertEqual(meta['commands'][0]['short'], 'HB')
-        for token in ('run', 'prepare', 'check', 'assemble'):
+        for token in ('run', 'prepare', 'check', 'assemble', 'aussprache', 'freigabe'):
             self.assertIn(token, meta['capabilities']['scripts'])
         self.assertEqual(meta['secrets'], [])
 

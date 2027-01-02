@@ -16,6 +16,7 @@ The scripts live in the book under `.ghostwriter/plugins/hoerbuch/scripts/hoerbu
 - **Speak locally only.** The plugin calls only the given engine address (default `http://127.0.0.1:8080`). No provider key, no cost per call, no paid service.
 - **Audio stays in the book repository.** Audio files are attachments of the release `hoerbuch-<chapter>`; read text and metadata live under `exports/hoerbuch/<chapter>/`. None of it belongs in the manuscript or an edition.
 - **Do not report as finished what was not checked.** The word comparison checks words and their order. Pronunciation, emphasis and audibility are checked by a human; without a listening check say “narrated”, not “audibly checked”.
+- **Pronunciation up front, approval afterwards.** Names, places and terms carry a confirmed pronunciation in `exports/hoerbuch/aussprache.yml` before the first section is narrated; a chapter only counts as approved once the author approves it after the listening check. Both live in the book, not in the plugin.
 
 ## Flow
 
@@ -23,16 +24,30 @@ The scripts live in the book under `.ghostwriter/plugins/hoerbuch/scripts/hoerbu
 
 Name the chapter by folder (`01-endlich-eine-erklaerung`) or number (`1`); sections by number (`1.2`), stable id (`sec-01-02-…`) or file name. Empty means: all sections of the chapter.
 
-### 2. Check the read text (no engine)
+### 2. Confirm the pronunciation (up front, no engine)
+
+```
+python scripts/hoerbuch.py aussprache --buch . --chapter chapters/<chapter> --offen
+python scripts/hoerbuch.py aussprache --buch . --setzen "Moira" --sprech "Moi-ra" --von <name>
+python scripts/hoerbuch.py aussprache --buch . --entfernen "Moira"
+```
+
+The suggestions come from the book: the term list `translation/terms.yml` (kinds name, place, term – [#75](https://github.com/ploeffler/GhostWriter/issues/75)), characters from `ghostwriter.yml`, places and their other names from `story/places.yml`. The pronunciation is a spelling for the engine (“Moi-ra”), not phonetic script; it applies to whole words only, case does not matter.
+
+`--offen` lists the terms of the chapter without a confirmed pronunciation and then returns 1. Whatever stays open is recorded in `hoerbuch.yml` after the run (`aussprache.offen`) and blocks the approval. The confirmed pronunciation belongs in a commit: the Actions run reads it from the branch it starts on.
+
+The word comparison runs **before** the pronunciation is applied. It still checks the words and their order against the manuscript; the pronunciation only changes what the engine reads.
+
+### 3. Check the read text (no engine)
 
 ```
 python scripts/hoerbuch.py prepare --chapter chapters/<chapter> --output <folder>
 python scripts/hoerbuch.py check   --chapter chapters/<chapter>
 ```
 
-`prepare` writes `lesetext.txt` and reports sections, words and removed markers. `check` compares the manuscript words with the read text per section and names the first difference. A difference is a bug in the read-text builder – not in the manuscript – and is reported, not worked around.
+`prepare` writes `lesetext.txt` (with the pronunciation applied) and reports sections, words, removed markers and the pronunciation. `check` compares the manuscript words with the read text per section and names the first difference. A difference is a bug in the read-text builder – not in the manuscript – and is reported, not worked around.
 
-### 3. Narrate
+### 4. Narrate
 
 ```
 python scripts/hoerbuch.py run --chapter chapters/<chapter> --output <folder> \
@@ -48,13 +63,25 @@ The run checks the engine (`/readyz`), builds the read text, reuses existing sec
 - **Numbers:** `abschnitt-NN.wav` counts along the chapter's section list, not the selection. A partial run therefore creates `abschnitt-03.wav` as 03 even if only that section was chosen.
 - **Chapter files:** `kapitel.wav` and `kapitel.mp3` are created only when all sections of the chapter exist. A partial run neither creates nor overwrites them.
 
-### 4. Check and accept the result
+### 5. Check and accept the result
 
-`hoerbuch.yml` (chapter, title, tag, model, revisions, voice, engine revision, sections, completeness, audio, licence details), `abschnitte.json` (per section words, checksum, duration, reused), `messwerte.json` (generation time, audio time, factor, totals). The core workflow attaches the audio files to the release and commits read text and metadata to the work branch; acceptance comes after confirmation.
+`hoerbuch.yml` (chapter, title, tag, state of the read text, model, revisions, voice, engine revision, sections, completeness, audio, pronunciation, approval, licence details), `abschnitte.json` (per section words, checksum, duration, reused), `messwerte.json` (generation time, audio time, factor, totals). The core workflow attaches the audio files to the release and commits read text and metadata to the work branch; acceptance comes after confirmation.
 
-### 5. Listening check
+### 6. Listening check
 
-Listen to a sample per chapter: start, one transition, one name, one number, one foreign word. Note anything odd; it is a reason for a new version of the section (change the text or write the pronunciation into the manuscript), not for quietly moving on.
+Listen to a sample per chapter: start, one transition, one name, one number, one foreign word. Note anything odd; it is a reason for a new version of the section (change the text or correct the pronunciation in `aussprache.yml`), not for quietly moving on.
+
+### 7. Approve the chapter
+
+```
+python scripts/hoerbuch.py freigabe --chapter chapters/<chapter> --buch . --setzen --von <name> [--notiz "…"]
+python scripts/hoerbuch.py freigabe --chapter chapters/<chapter> --buch .      # check
+python scripts/hoerbuch.py freigabe --chapter chapters/<chapter> --buch . --zuruecknehmen
+```
+
+The approval writes `exports/hoerbuch/<chapter>/freigabe.yml` with the state of the read text, number of sections, name, date and note. It is only possible if the chapter is fully narrated, the state matches the current read text and the pronunciation of every term in the chapter is confirmed. If the read text changes afterwards, `freigabe` reports “Freigabe veraltet” and returns 1; then narrate again, listen again, approve again.
+
+The approval is a statement in the book, not a lock: it prevents neither a new run nor attaching to the release.
 
 ## Result files
 
@@ -63,13 +90,16 @@ Listen to a sample per chapter: start, one transition, one name, one number, one
 | `lesetext.txt` | text that is read, sections separated by a blank line |
 | `abschnitte.json` | per section `section`, `number`, `title`, `source`, `words`, `text_sha256`, `markers`, `audio`, `seconds`, `reused` |
 | `messwerte.json` | model, voice, revisions, deadline, per section generation and audio time, factor, totals, status |
-| `hoerbuch.yml` | chapter, folder, title, tag, model, revision, decoder, voice, engine, sections, `vollstaendig`, `audio`, `generated_at`, `run`, licence block |
+| `hoerbuch.yml` | chapter, folder, title, tag, `stand`, model, revision, decoder, voice, engine, sections, `vollstaendig`, `audio`, `aussprache` (applied, open, file), `freigabe` (status, name, date, state), `generated_at`, `run`, licence block |
 | `abschnitt-NN.wav` | one section, text checksum in the comment |
 | `kapitel.wav`, `kapitel.mp3` | the whole chapter with 0.45 s pause between sections (MP3 only with `ffmpeg`) |
+| `exports/hoerbuch/aussprache.yml` | confirmed pronunciations of the book: `begriff`, `sprech`, `von`, `am`, `notiz` |
+| `exports/hoerbuch/<chapter>/freigabe.yml` | approval of the chapter: `stand`, `abschnitte`, `von`, `am`, `notiz` |
 
 ## Limits and errors
 
 - **Exit 0** only if every chosen section exists and the text is complete. **1** = error or deadline reached (partial result stays). **2** = unusable call, e.g. a section that does not belong to the chapter.
+- `aussprache --offen` returns 1 while terms in the chapter have no confirmed pronunciation; `freigabe` returns 1 while the chapter is open or the approval is outdated.
 - Engine unreachable: message before the first job; start the server (the core workflow waits for `/readyz` itself).
 - Audio format changes between sections: abort, because WAV parts would not join cleanly.
 - `kapitel.mp3` missing: no `ffmpeg` – the WAV stays valid, a hint is recorded in the metadata.
