@@ -2,9 +2,9 @@
 
 [English](README.en.md) · Deutsch
 
-Plugin **hoerbuch** (Q126, [GhostWriter#1007](https://github.com/ploeffler/GhostWriter/issues/1007); Aussprache und Freigabe: [#653](https://github.com/ploeffler/GhostWriter/issues/653)): ein Kapitel oder ausgewählte Abschnitte eines Buchs vorlesen lassen. Der Lesetext wird aus dem Manuskript gebaut und gegen das Manuskript geprüft, die Aussprache von Namen, Orten und Begriffen vorab bestätigt und im Buch gespeichert, jeder Abschnitt einzeln vertont, ein zweiter Lauf nimmt fertige Abschnitte wieder auf, am Ende stehen WAV und MP3 des Kapitels sowie Messwerte, Freigabe je Kapitel und Lizenzangaben.
+Plugin **hoerbuch** (Q126, [GhostWriter#1007](https://github.com/ploeffler/GhostWriter/issues/1007); Aussprache und Freigabe: [#653](https://github.com/ploeffler/GhostWriter/issues/653), Q614; Stimmen je Figur und weitere Sprachdienste: Q615): ein Kapitel oder ausgewählte Abschnitte eines Buchs vorlesen lassen. Der Lesetext wird aus dem Manuskript gebaut und gegen das Manuskript geprüft, die Aussprache von Namen, Orten und Begriffen vorab bestätigt und im Buch gespeichert, jeder Abschnitt einzeln vertont, ein zweiter Lauf nimmt fertige Abschnitte wieder auf, am Ende stehen WAV und MP3 des Kapitels sowie Messwerte, Freigabe je Kapitel und Lizenzangaben. Wörtliche Rede kann auf Wunsch mit einer eigenen Stimme je Figur gesprochen werden; ein einzelner Abschnitt lässt sich neu erzeugen, ohne das Kapitel zu wiederholen.
 
-Gearbeitet wird auf dem Rechner, auf dem die Engine läuft – im Buch-Repository ist das der Actions-Rechner. Das Plugin lädt **keine** Modellgewichte und bündelt **keine** Stimmdateien; es spricht die laufende Engine über HTTP an.
+Gearbeitet wird auf dem Rechner, auf dem die Engine läuft – im Buch-Repository ist das der Actions-Rechner. Das Plugin lädt **keine** Modellgewichte und bündelt **keine** Stimmdateien; es spricht die laufende Engine über HTTP an. Die lokale Engine bleibt die Vorgabe und kostet je Aufruf nichts. Auf Wunsch spricht stattdessen ein anderer Sprachdienst (zuerst ElevenLabs) über den **eigenen Schlüssel des Eigentümers**; dann zeigt der Lauf die Kosten vorher und startet erst nach ausdrücklicher Bestätigung.
 
 ## Fähigkeitsstufen
 
@@ -13,6 +13,7 @@ Gearbeitet wird auf dem Rechner, auf dem die Engine läuft – im Buch-Repositor
 | Nur Chat | Anleitung, Reihenfolge, Grenzen, Prüfliste für die Hörkontrolle, Aussprache bestätigen | nichts |
 | Mit Skriptumgebung | Lesetext mit Wortvergleich, Aussprache, Vertonung, Wiederaufnahme, Kapiteldateien, Metadaten, Freigabe je Kapitel | Python, `pyyaml`; für MP3 `ffmpeg` |
 | Mit Engine | die Vertonung selbst | Engine `craitech/tontaube` auf festem Commit, CPU genügt |
+| Mit Schlüssel eines Dienstes | Vertonung über einen Anbieter statt der lokalen Engine, Stimmen je Figur | Secret `ELEVENLABS_API_KEY` des Eigentümers, Netzzugang; Kosten je Zeichen |
 
 ## Einschalten
 
@@ -41,6 +42,9 @@ python scripts/hoerbuch.py aussprache --buch . --chapter chapters/<kapitel> --of
 python scripts/hoerbuch.py aussprache --buch . --setzen "Moira" --sprech "Moi-ra" --von <Name>
 python scripts/hoerbuch.py freigabe --chapter chapters/<kapitel> --buch . --setzen --von <Name>
 python scripts/hoerbuch.py freigabe --chapter chapters/<kapitel> --buch .
+python scripts/hoerbuch.py stimmen   --buch . --dienst lokal --setzen "Moira" --stimme <Stimme> --von <Name>
+python scripts/hoerbuch.py stimmen   --buch . --dienst elevenlabs --liste
+python scripts/hoerbuch.py kosten    --chapter chapters/<kapitel> --buch . --dienst elevenlabs
 ```
 
 Die Skripte liegen im Buch unter `.ghostwriter/plugins/hoerbuch/scripts/`. Einzelheiten, Grenzen und der Ablauf stehen in [`ANLEITUNG.md`](ANLEITUNG.md).
@@ -57,9 +61,34 @@ Namen, Orte und Begriffe aus der Begriffsliste spricht die Engine sonst falsch a
 
 Der Ablauf im Kern übergibt dem Plugin nichts Neues: Er liest `exports/hoerbuch/aussprache.yml` aus dem Buch, in dem er läuft. Damit die Aussprache im Actions-Lauf ankommt, muss sie auf dem Branch committet sein, auf dem der Lauf startet.
 
+## Stimmen je Figur (Dialoge)
+
+Wörtliche Rede kann eine eigene Stimme bekommen. Die Zuordnung steht im Buch, nicht im Plugin, und ist **optional**:
+
+- `exports/hoerbuch/stimmen.yml` nennt `dialoge: true` oder `false` (Vorgabe `false`), die Stimme des Erzählers und je Figur eine Stimme – getrennt nach Dienst (`lokal`, `elevenlabs`). Geschrieben wird die Datei mit `stimmen --setzen "<Figur>" --stimme "<Stimme>"`; `stimmen --entfernen` nimmt einen Eintrag zurück, `stimmen` ohne weitere Angabe zeigt den Stand.
+- Zugeordnet wird nur, was der Text **ausdrücklich** zuschreibt: eine Figur aus `stimmen.yml` in der Nähe einer Sprechweise des Sagens (sagte, fragte, flüsterte …), vor oder hinter der wörtlichen Rede. Genannt **mehrere** Figuren oder keine, spricht der Erzähler, und die Stelle steht als Warnung im Lauf und als `sprecher.unklar` in `hoerbuch.yml` (Abschnitt, Absatz, Grund). Geraten wird nichts.
+- Anführungszeichen (`„…“`, `»…«`, `"…"`) werden nicht mitgesprochen. Fehlt das Gegenstück, gilt der Rest als Erzähltext und wird gemeldet.
+- Jeder Sprechwechsel ist ein eigener Auftrag an den Dienst (0,15 s Pause dazwischen). Die Prüfsumme eines Abschnitts deckt Sprecher und Stimmen ab: Ändert sich eine Stimme, wird der Abschnitt neu vertont, und eine Freigabe gilt als veraltet.
+
+## Weiterer Sprachdienst: Kosten vor dem Lauf
+
+Die lokale Engine bleibt die Vorgabe (`--dienst lokal`). `--dienst elevenlabs` spricht über den Schlüssel des Eigentümers:
+
+- **Schlüssel:** nur aus der Umgebung (`ELEVENLABS_API_KEY`, als Secret eingetragen). Er steht ausschließlich im Kopf der Anfrage, nie in einer Datei, einer Ausgabe oder einem Protokoll; fehlt er, sagt der Lauf das und nennt den Namen des Secrets.
+- **Kosten vor dem Lauf (nach [#66](https://github.com/ploeffler/GhostWriter/issues/66)):** `kosten` zeigt Abschnitte, Zeichen, was neu gesprochen wird und den Preis. Den Preis erfindet das Plugin nicht: Er steht im Buch in `exports/hoerbuch/preise.yml` mit Quelle und Prüfdatum. Fehlt der Eintrag, steht dort „kein Preis hinterlegt“ – ohne Zahl.
+- **Bestätigung:** `run` zeigt denselben Plan und gibt die Marke aus; gesprochen wird erst mit `--kosten-bestaetigt <marke>`. Ohne oder mit falscher Marke endet der Lauf mit Rückgabe 3 und ohne einen einzigen Auftrag an den Dienst. Die Marke gilt für genau diesen Plan: ändert sich Text, Stimme, Preis oder Abschnittsauswahl, ist sie neu.
+- **Schnittstelle (offizielle Dokumentation, geprüft am 02.01.2027):** `POST https://api.elevenlabs.io/v1/text-to-speech/<voice_id>?output_format=pcm_24000`, Kopfzeilen `xi-api-key` und `Content-Type: application/json`, Körper `{"text": …, "model_id": …}`, Antwort rohes PCM (16 Bit, Little Endian, mono, 24 kHz). Stimmen listet `GET /v1/voices` (`stimmen --liste`). `language_code` wird nicht mitgeschickt, weil die Dokumentation es für `eleven_multilingual_v2` ausschließt. Quellen: [Create speech](https://elevenlabs.io/docs/api-reference/text-to-speech/convert), [List voices](https://elevenlabs.io/docs/api-reference/voices/search).
+- **Kein erfundener Preis, keine erfundene Stimme:** Eine Stimmen-ID kommt aus `stimmen.yml` oder aus `--voice`; das Plugin kennt keine Anbieter-IDs auswendig.
+
+## Einzelne Stellen neu erzeugen
+
+`run --neu <nummer>` vertont die genannten Abschnitte neu, auch wenn eine passende Datei liegt; alle anderen werden weiterhin wiederverwendet. `--section <datei> --neu <nummer>` erzeugt genau eine Stelle. Ohne `--neu` gilt die Wiederaufnahme über die Prüfsumme im WAV-Kommentar; sie deckt seit 0.3.0 auch Dienst, Stimme und Dienstmodell ab. Ein Wechsel des Dienstes, der Stimme oder des Modells erzeugt die Abschnitte also neu, statt fertige Dateien eines anderen Dienstes zu übernehmen. Abschnitte aus 0.2.0 (lokale Engine, Stimme `Juri`) bleiben mit denselben Einstellungen gültig.
+
+`--dialog true|false` überstimmt `dialoge` aus `stimmen.yml` für diesen Lauf; ohne Angabe gilt das Buch.
+
 ## Daten im Buch
 
-`exports/hoerbuch/<kapitel>/`: Lesetext, Abschnittsverzeichnis, Messwerte und `hoerbuch.yml` mit Kapitel, Titel, Tag, Stand des Lesetexts, Modell, Revisionen, Stimme, Engine-Stand, Abschnitten, Vollständigkeit, angewandter und offener Aussprache sowie dem Stand der Freigabe. Dazu `exports/hoerbuch/aussprache.yml` (bestätigte Sprechweisen des Buchs) und `exports/hoerbuch/<kapitel>/freigabe.yml` (Freigabe des Kapitels). Audio liegt nie im Repository, sondern als Anhang der Veröffentlichung. Das Manuskript wird nur gelesen.
+`exports/hoerbuch/<kapitel>/`: Lesetext, Abschnittsverzeichnis, Messwerte und `hoerbuch.yml` mit Kapitel, Titel, Tag, Stand des Lesetexts, Dienst, Modell, Revisionen, Stimme, Engine-Stand, Abschnitten, Vollständigkeit, Sprecher und unklaren Stellen, Kosten, angewandter und offener Aussprache sowie dem Stand der Freigabe. Dazu `exports/hoerbuch/aussprache.yml` (bestätigte Sprechweisen), `exports/hoerbuch/stimmen.yml` (Stimmen je Figur und Dialogeinstellung), `exports/hoerbuch/preise.yml` (Preis je 1000 Zeichen mit Quelle und Prüfdatum, nur für bezahlte Dienste) und `exports/hoerbuch/<kapitel>/freigabe.yml` (Freigabe des Kapitels). Audio liegt nie im Repository, sondern als Anhang der Veröffentlichung. Das Manuskript wird nur gelesen.
 
 ## Lizenz und Quellen (A25)
 
@@ -76,5 +105,7 @@ Der Ablauf im Kern übergibt dem Plugin nichts Neues: Er liest `exports/hoerbuch
 - Kein Audio im Repository; Veröffentlichung bleibt im Buch-Repository und damit privat, solange das Repository privat ist.
 - Keine Gewichte, keine Stimmdateien, kein Engine-Code im Plugin- oder Buch-Repository.
 - Das Plugin erwartet 16-Bit-PCM der Engine (was sie liefert); ein anderes Format bricht ab, statt unbrauchbares Audio zu fügen.
+- Dialoge werden nur bei ausdrücklicher Zuschreibung zugeordnet; alles andere spricht der Erzähler und steht als unklar in den Metadaten. Die Erkennung liest den Text, sie versteht ihn nicht.
+- Ein bezahlter Dienst läuft nur mit dem Schlüssel des Eigentümers und nur nach bestätigtem Plan. Das Plugin kennt keinen Anbieterpreis und rechnet nicht ab; es schätzt aus dem hinterlegten Preis und der Zeichenzahl.
 - Der Wortvergleich prüft Wörter und Reihenfolge, nicht Betonung oder Klang. Die Aussprache setzt die bestätigte Sprechweise ein; ob sie richtig klingt, zeigt erst die Hörkontrolle. Die bleibt beim Menschen.
 - Die Freigabe je Kapitel ist eine Feststellung im Buch, keine Sperre: Sie verhindert weder einen neuen Lauf noch das Anhängen an die Veröffentlichung. Was freigegeben ist, steht in `hoerbuch.yml` (`freigabe.status`).

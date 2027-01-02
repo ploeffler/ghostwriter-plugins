@@ -7,6 +7,7 @@ import base64
 import contextlib
 import io
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -672,19 +673,20 @@ class FreigabeTest(unittest.TestCase):
 class PluginTest(unittest.TestCase):
     def test_pflichtdateien(self):
         for name in ('plugin.yml', 'README.md', 'README.en.md', 'ANLEITUNG.md', 'ANLEITUNG.en.md',
-                     'scripts/hoerbuch.py'):
+                     'scripts/hoerbuch.py', 'scripts/hoerbuch_sprecher.py'):
             self.assertTrue((PLUGIN / name).is_file(), name)
 
     def test_kennung_und_version(self):
         meta = hb.yaml.safe_load((PLUGIN / 'plugin.yml').read_text(encoding='utf-8'))
         self.assertEqual(meta['name'], 'hoerbuch')
-        self.assertEqual(meta['version'], '0.2.0')
+        self.assertEqual(meta['version'], '0.3.0')
         self.assertEqual(meta['title']['de'], 'Hörbuch')
         self.assertEqual(meta['title']['en'], 'Audiobook')
         self.assertEqual(meta['commands'][0]['short'], 'HB')
-        for token in ('run', 'prepare', 'check', 'assemble', 'aussprache', 'freigabe'):
+        for token in ('run', 'prepare', 'check', 'assemble', 'aussprache', 'freigabe', 'stimmen', 'kosten'):
             self.assertIn(token, meta['capabilities']['scripts'])
-        self.assertEqual(meta['secrets'], [])
+        self.assertEqual(meta['secrets'], ['ELEVENLABS_API_KEY'])
+        self.assertEqual(meta['ghostwriter'], '>=2.2')
 
     def test_feste_revisionen_sind_commits(self):
         for revision in (hb.MODEL['revision'], hb.DECODER['revision']):
@@ -758,6 +760,599 @@ class SchnittstelleTest(unittest.TestCase):
             self.assertIn(field, meta)
         self.assertEqual(meta['chapter'], chapter.as_posix())
         self.assertEqual(meta['folder'], '01-testkapitel')
+
+
+def cast_file(root, dialoge=True, erzaehler=('Juri', 'el-erzaehler-01'),
+              figuren=(('Moira', 'Mina', 'el-moira-01'),)):
+    """Stimmen je Figur im Buch anlegen (exports/hoerbuch/stimmen.yml)."""
+    folder = root / 'exports' / 'hoerbuch'
+    folder.mkdir(parents=True, exist_ok=True)
+    data = {'version': 1, 'dialoge': dialoge,
+            'erzaehler': {'lokal': erzaehler[0], 'elevenlabs': erzaehler[1]},
+            'figuren': [{'figur': name, 'lokal': lokal, 'elevenlabs': eleven}
+                        for name, lokal, eleven in figuren]}
+    path = folder / 'stimmen.yml'
+    path.write_text(hb.yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding='utf-8')
+    return path
+
+
+def price_file(root, preis=0.15, waehrung='EUR', quelle='https://example.org/preise', am='2027-01-01'):
+    """Preis je 1000 Zeichen im Buch hinterlegen; das Plugin erfindet keinen Preis."""
+    folder = root / 'exports' / 'hoerbuch'
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / 'preise.yml'
+    path.write_text(hb.yaml.safe_dump({'version': 1, 'preise': [
+        {'dienst': 'elevenlabs', 'modell': '', 'preis_je_1000_zeichen': preis, 'waehrung': waehrung,
+         'quelle': quelle, 'geprueft_am': am}]}, allow_unicode=True, sort_keys=False), encoding='utf-8')
+    return path
+
+
+def dialogue_section(root, text='„Komm mit!“, sagte Moira. Dann ging sie los.'):
+    chapter = root / 'chapters' / '01-testkapitel'
+    section_file(chapter / 'sections', '01-abschnitt-1.md', 'Abschnitt 1', text, '1.1')
+    return chapter
+
+
+class ElevenLabs:
+    """Nachgebildeter Dienst: nimmt Aufträge an, liefert rohes 16-Bit-PCM und zählt die Aufrufe."""
+
+    def __init__(self, status=200, voices=None):
+        self.calls = []
+        self.status = status
+        self.voices = voices if voices is not None else [
+            {'name': 'Moira', 'voice_id': 'el-moira-01', 'category': 'premade'}]
+        self.server = ThreadingHTTPServer(('127.0.0.1', 0), self.handler())
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+
+    @property
+    def url(self):
+        return f'http://127.0.0.1:{self.server.server_address[1]}'
+
+    def handler(service):
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                service.calls.append({'method': 'GET', 'path': self.path,
+                                      'key': self.headers.get('xi-api-key'), 'payload': None})
+                body = json.dumps({'voices': service.voices}).encode()
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_POST(self):
+                length = int(self.headers.get('Content-Length') or 0)
+                payload = json.loads(self.rfile.read(length) or b'{}')
+                service.calls.append({'method': 'POST', 'path': self.path,
+                                      'key': self.headers.get('xi-api-key'), 'payload': payload})
+                if service.status != 200:
+                    self.send_response(service.status)
+                    self.end_headers()
+                    return
+                audio = b'\x00\x01' * 2400            # 0,1 s bei 24 kHz, 16 Bit, mono
+                self.send_response(200)
+                self.send_header('Content-Type', 'audio/pcm')
+                self.send_header('Content-Length', str(len(audio)))
+                self.end_headers()
+                self.wfile.write(audio)
+        return Handler
+
+    def posts(self):
+        return [call for call in self.calls if call['method'] == 'POST']
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+class StimmenTest(unittest.TestCase):
+    """Stimmen je Figur: Zuordnung im Buch, unklare Sprecher als Erzähler und sichtbar gemeldet."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.chapter = dialogue_section(self.root)
+        self.out = self.root / 'ergebnis'
+        patcher = mock.patch.object(hb, 'make_mp3', return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def figures(self, *names):
+        return {name.casefold(): {'figur': name} for name in names}
+
+    def test_zuordnung_nur_bei_ausdruecklicher_zuschreibung(self):
+        parts, unclear = hb.sprecher.split_dialogue(
+            'Moira ging los. „Komm mit!“, sagte Moira. Danach Stille.', self.figures('Moira'))
+        self.assertEqual([part['sprecher'] for part in parts], ['Erzähler', 'Moira', 'Erzähler'])
+        self.assertEqual(parts[1]['text'], 'Komm mit!')
+        self.assertEqual(unclear, [])
+
+    def test_unklarer_sprecher_wird_erzaehler_und_gemeldet(self):
+        parts, unclear = hb.sprecher.split_dialogue('„Komm mit!“, sagte jemand.', self.figures('Moira'))
+        self.assertEqual({part['sprecher'] for part in parts}, {'Erzähler'})
+        self.assertTrue(parts[0]['unklar'])
+        self.assertEqual(len(unclear), 1)
+        self.assertIn('keine Sprechweise', unclear[0]['grund'])
+        self.assertEqual(unclear[0]['absatz'], 1)
+
+    def test_zwei_figuren_in_einem_satz_sind_unklar(self):
+        parts, unclear = hb.sprecher.split_dialogue('„Komm!“, sagte Moira zu Peter.',
+                                                    self.figures('Moira', 'Peter'))
+        self.assertEqual({part['sprecher'] for part in parts}, {'Erzähler'})
+        self.assertIn('mehrere Sprecher', unclear[0]['grund'])
+
+    def test_ohne_anfuehrungszeichen_bleibt_alles_erzaehltext(self):
+        parts, unclear = hb.sprecher.split_dialogue('Nur Erzähltext ohne Rede.', self.figures('Moira'))
+        self.assertEqual([part['sprecher'] for part in parts], ['Erzähler'])
+        self.assertEqual(unclear, [])
+
+    def test_offenes_anfuehrungszeichen_wird_gemeldet(self):
+        parts, unclear = hb.sprecher.split_dialogue('Sie sagte „Komm mit.', self.figures('Moira'))
+        self.assertEqual(len(unclear), 1)
+        self.assertIn('ohne Gegenstück', unclear[0]['grund'])
+        self.assertEqual(''.join(part['text'] for part in parts).strip(), 'Sie sagte „Komm mit.')
+
+    def test_stimmen_setzen_entfernen_und_anzeigen(self):
+        self.assertEqual(hb.main(['stimmen', '--buch', str(self.root), '--setzen', 'Moira',
+                                  '--stimme', 'Mina', '--dienst', 'lokal', '--von', 'Peter']), 0)
+        data = hb.yaml.safe_load((self.root / 'exports' / 'hoerbuch' / 'stimmen.yml').read_text(encoding='utf-8'))
+        self.assertEqual(data['figuren'][0]['figur'], 'Moira')
+        self.assertEqual(data['figuren'][0]['lokal'], 'Mina')
+        self.assertEqual(data['figuren'][0]['von'], 'Peter')
+        self.assertEqual(hb.main(['stimmen', '--buch', str(self.root), '--setzen', 'Erzähler',
+                                  '--stimme', 'Juri', '--dienst', 'lokal']), 0)
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            self.assertEqual(hb.main(['stimmen', '--buch', str(self.root), '--dienst', 'lokal']), 0)
+        self.assertIn('Moira: Mina', stdout.getvalue())
+        self.assertIn('Erzähler: Juri', stdout.getvalue())
+        self.assertEqual(hb.main(['stimmen', '--buch', str(self.root), '--entfernen', 'Moira',
+                                  '--dienst', 'lokal']), 0)
+        self.assertEqual(hb.sprecher.load_cast(self.root)['figuren'], {})
+        self.assertEqual(hb.main(['stimmen', '--buch', str(self.root), '--entfernen', 'Moira',
+                                  '--dienst', 'lokal']), 1)
+
+    def test_dialoge_mit_stimmen_je_figur(self):
+        cast_file(self.root, dialoge=True)
+        with Engine() as engine:
+            code = hb.main(run_args(self.chapter, self.out, engine.url, buch=str(self.root)))
+        self.assertEqual(code, 0)
+        voices = [request['voice_path'] for request in engine.requests]
+        self.assertIn('samples/Juri.mp3', voices)
+        self.assertIn('samples/Mina.mp3', voices)
+        meta = hb.yaml.safe_load((self.out / 'hoerbuch.yml').read_text(encoding='utf-8'))
+        self.assertTrue(meta['sprecher']['an'])
+        self.assertEqual([row['sprecher'] for row in meta['sprecher']['sprecher']], ['Erzähler', 'Moira'])
+        self.assertEqual(meta['sprecher']['unklar'], [])
+        self.assertEqual(meta['sections'][0]['sprecher'][1], {'sprecher': 'Moira', 'stimme': 'Mina'})
+
+    def test_unklare_stelle_steht_als_warnung_und_in_den_metadaten(self):
+        cast_file(self.root, dialoge=True)
+        dialogue_section(self.root, '„Komm mit!“, sagte jemand.')
+        stdout = io.StringIO()
+        with Engine() as engine, contextlib.redirect_stdout(stdout):
+            self.assertEqual(hb.main(run_args(self.chapter, self.out, engine.url, buch=str(self.root))), 0)
+        self.assertIn('::warning::Unklarer Sprecher', stdout.getvalue())
+        meta = hb.yaml.safe_load((self.out / 'hoerbuch.yml').read_text(encoding='utf-8'))
+        self.assertEqual(len(meta['sprecher']['unklar']), 1)
+        self.assertEqual(meta['sprecher']['unklar'][0]['abschnitt'], 1)
+        self.assertEqual(meta['sections'][0]['unklar'], 1)
+        self.assertEqual({request['voice_path'] for request in engine.requests},
+                         {'samples/Juri.mp3'}, 'ohne klaren Sprecher spricht der Erzähler')
+
+    def test_dialoge_bleiben_aus_ohne_einschalten(self):
+        cast_file(self.root, dialoge=False)
+        with Engine() as engine:
+            self.assertEqual(hb.main(run_args(self.chapter, self.out, engine.url, buch=str(self.root))), 0)
+        self.assertEqual(len(engine.requests), 1)
+        self.assertEqual(engine.requests[0]['voice_path'], 'samples/Juri.mp3')
+        meta = hb.yaml.safe_load((self.out / 'hoerbuch.yml').read_text(encoding='utf-8'))
+        self.assertFalse(meta['sprecher']['an'])
+
+    def test_dialoge_lassen_sich_mit_schalter_einschalten(self):
+        cast_file(self.root, dialoge=False)
+        with Engine() as engine:
+            self.assertEqual(hb.main(run_args(self.chapter, self.out, engine.url, buch=str(self.root),
+                                              dialog='true')), 0)
+        self.assertIn('samples/Mina.mp3', [request['voice_path'] for request in engine.requests])
+
+    def test_geaenderte_figurstimme_wird_neu_vertont(self):
+        cast_file(self.root, dialoge=True)
+        with Engine() as engine:
+            hb.main(run_args(self.chapter, self.out, engine.url, buch=str(self.root)))
+            self.assertEqual(hb.main(['stimmen', '--buch', str(self.root), '--setzen', 'Moira',
+                                      '--stimme', 'Mara', '--dienst', 'lokal']), 0)
+            before = len(engine.requests)
+            self.assertEqual(hb.main(run_args(self.chapter, self.out, engine.url, buch=str(self.root))), 0)
+        self.assertGreater(len(engine.requests), before, 'neue Stimme ist neuer Text')
+        self.assertIn('samples/Mara.mp3', [request['voice_path'] for request in engine.requests])
+
+    def test_freigabe_erkennt_geaenderte_stimme(self):
+        cast_file(self.root, dialoge=True)
+        out = self.root / 'exports' / 'hoerbuch' / '01-testkapitel'
+        with Engine() as engine:
+            self.assertEqual(hb.main(run_args(self.chapter, out, engine.url, buch=str(self.root))), 0)
+        self.assertEqual(hb.main(['freigabe', '--chapter', str(self.chapter), '--buch', str(self.root),
+                                  '--setzen', '--von', 'Peter']), 0)
+        self.assertEqual(hb.main(['stimmen', '--buch', str(self.root), '--setzen', 'Moira',
+                                  '--stimme', 'Mara', '--dienst', 'lokal']), 0)
+        self.assertEqual(hb.main(['freigabe', '--chapter', str(self.chapter), '--buch', str(self.root)]), 1)
+
+
+class DienstTest(unittest.TestCase):
+    """Weiterer Sprachdienst über den Schlüssel des Nutzers: Kosten vorab, Bestätigung, kein Schlüssel in Ausgaben."""
+
+    KEY = 'geheim-testschluessel-123'
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.chapter = make_chapter(self.root, sections=2)
+        self.out = self.root / 'exports' / 'hoerbuch' / self.chapter.name    # dort sucht `freigabe`
+        patcher = mock.patch.object(hb, 'make_mp3', return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        cast_file(self.root, dialoge=False)
+        self.environ = mock.patch.dict('os.environ', {'ELEVENLABS_API_KEY': self.KEY})
+        self.environ.start()
+        self.addCleanup(self.environ.stop)
+
+    def args(self, **kw):
+        values = dict(dienst='elevenlabs', voice='el-erzaehler-01', engine='http://127.0.0.1:9',
+                      dienst_modell='elevenlabs-model')
+        values.update(kw)
+        return run_args(self.chapter, self.out, values.pop('engine'), buch=str(self.root), **values)
+
+    def test_ohne_bestaetigung_startet_nichts(self):
+        with ElevenLabs() as service, mock.patch.object(hb.sprecher, 'ELEVENLABS_BASE', service.url):
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                code = hb.main(self.args())
+            self.assertEqual(code, 3)
+            self.assertEqual(service.posts(), [])
+        self.assertIn('Bestätigung nötig', stdout.getvalue())
+        self.assertIn('Zeichen', stdout.getvalue())
+        self.assertIn('nichts wurde gesprochen', stderr.getvalue())
+        self.assertFalse((self.out / 'abschnitt-01.wav').exists())
+
+    def test_falsche_marke_startet_nichts(self):
+        with ElevenLabs() as service, mock.patch.object(hb.sprecher, 'ELEVENLABS_BASE', service.url):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                code = hb.main(self.args(kosten_bestaetigt='0000000000000000'))
+        self.assertEqual(code, 3)
+        self.assertEqual(service.posts(), [])
+
+    def test_mit_marke_wird_gesprochen(self):
+        price_file(self.root)
+        with ElevenLabs() as service, mock.patch.object(hb.sprecher, 'ELEVENLABS_BASE', service.url):
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                preview = hb.main(self.args())
+                self.assertEqual(preview, 3)
+                mark = self.mark(stdout.getvalue())
+                code = hb.main(self.args(kosten_bestaetigt=mark))
+        self.assertEqual(code, 0)
+        posts = service.posts()
+        self.assertEqual(len(posts), 2)
+        self.assertEqual(posts[0]['key'], self.KEY)
+        self.assertIn('/v1/text-to-speech/el-erzaehler-01', posts[0]['path'])
+        self.assertIn('output_format=pcm_24000', posts[0]['path'])
+        self.assertEqual(posts[0]['payload']['model_id'], 'elevenlabs-model')
+        meta = hb.yaml.safe_load((self.out / 'hoerbuch.yml').read_text(encoding='utf-8'))
+        self.assertEqual(meta['dienst'], 'elevenlabs')
+        self.assertEqual(meta['voice'], 'el-erzaehler-01')
+        self.assertTrue(meta['kosten']['bestaetigt'])
+        self.assertEqual(meta['kosten']['preis']['quelle'], 'https://example.org/preise')
+        self.assertGreater(meta['kosten']['zeichen'], 0)
+        with wave.open(str(self.out / 'abschnitt-01.wav'), 'rb') as handle:
+            self.assertEqual(handle.getframerate(), 24000)
+            self.assertGreater(handle.getnframes(), 0)
+
+    def mark(self, output):
+        match = re.search(r'--kosten-bestaetigt ([0-9a-f]+)', output)
+        self.assertIsNotNone(match, output)
+        return match.group(1)
+
+    def test_schluessel_steht_in_keiner_datei_und_keiner_ausgabe(self):
+        with ElevenLabs() as service, mock.patch.object(hb.sprecher, 'ELEVENLABS_BASE', service.url):
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                hb.main(self.args())
+                mark = self.mark(stdout.getvalue())
+                self.assertEqual(hb.main(self.args(kosten_bestaetigt=mark)), 0)
+        self.assertNotIn(self.KEY, stdout.getvalue())
+        self.assertNotIn(self.KEY, stderr.getvalue())
+        for path in self.out.iterdir():
+            self.assertNotIn(self.KEY, path.read_bytes().decode('utf-8', 'replace'), path.name)
+        for path in self.root.rglob('*.yml'):
+            self.assertNotIn(self.KEY, path.read_text(encoding='utf-8'), path.name)
+
+    def test_fehlender_schluessel_klare_meldung(self):
+        with mock.patch.dict('os.environ', {}, clear=True):
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                code = hb.main(self.args())
+        self.assertEqual(code, 1)
+        self.assertIn('ELEVENLABS_API_KEY', stderr.getvalue())
+        self.assertIn('lokale Engine bleibt die Vorgabe', stderr.getvalue())
+        self.assertFalse((self.out / 'abschnitt-01.wav').exists())
+
+    def test_ablehnung_des_dienstes_ohne_schluessel_in_der_meldung(self):
+        with ElevenLabs(status=401) as service, mock.patch.object(hb.sprecher, 'ELEVENLABS_BASE', service.url):
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                hb.main(self.args())
+            with contextlib.redirect_stderr(stderr):
+                code = hb.main(self.args(kosten_bestaetigt=self.mark(stdout.getvalue())))
+        self.assertEqual(code, 1)
+        self.assertIn('HTTP 401', stderr.getvalue())
+        self.assertNotIn(self.KEY, stderr.getvalue())
+
+    def test_kosten_ohne_preis_im_buch_erfinden_keine_zahl(self):
+        with ElevenLabs() as service, mock.patch.object(hb.sprecher, 'ELEVENLABS_BASE', service.url):
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                self.assertEqual(hb.main(['kosten', '--chapter', str(self.chapter), '--buch', str(self.root),
+                                          '--dienst', 'elevenlabs', '--voice', 'el-erzaehler-01']), 0)
+        text = stdout.getvalue()
+        self.assertIn('kein Preis hinterlegt', text)
+        self.assertIn('keine Schätzung', text)
+        self.assertNotIn('EUR', text)
+
+    def test_kosten_mit_preis_nennen_quelle_und_summe(self):
+        price_file(self.root)
+        with ElevenLabs() as service, mock.patch.object(hb.sprecher, 'ELEVENLABS_BASE', service.url):
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                self.assertEqual(hb.main(['kosten', '--chapter', str(self.chapter), '--buch', str(self.root),
+                                          '--dienst', 'elevenlabs', '--voice', 'el-erzaehler-01']), 0)
+        text = stdout.getvalue()
+        self.assertIn('0.15 EUR je 1000 Zeichen', text)
+        self.assertIn('https://example.org/preise', text)
+        self.assertIn('geprüft 2027-01-01', text)
+        self.assertIn('geschätzt', text)
+        self.assertFalse((self.root / 'exports' / 'hoerbuch' / '01-testkapitel' / 'lesetext.txt').exists(),
+                         'kosten schreibt nichts')
+
+    def test_stimmenliste_kommt_vom_dienst(self):
+        with ElevenLabs() as service, mock.patch.object(hb.sprecher, 'ELEVENLABS_BASE', service.url):
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                self.assertEqual(hb.main(['stimmen', '--buch', str(self.root), '--dienst', 'elevenlabs',
+                                          '--liste']), 0)
+        self.assertIn('Moira: el-moira-01', stdout.getvalue())
+        self.assertEqual(service.calls[0]['key'], self.KEY)
+
+    def test_lokale_engine_bleibt_die_vorgabe(self):
+        with Engine() as engine:
+            self.assertEqual(hb.main(run_args(self.chapter, self.out, engine.url, buch=str(self.root))), 0)
+        meta = hb.yaml.safe_load((self.out / 'hoerbuch.yml').read_text(encoding='utf-8'))
+        self.assertEqual(meta['dienst'], 'lokal')
+        self.assertTrue(meta['kosten']['bestaetigt'])
+
+
+class EinzelstelleTest(unittest.TestCase):
+    """Einzelne Stellen neu erzeugen: derselbe Aufruf mit --neu, ohne das ganze Kapitel zu wiederholen."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.chapter = make_chapter(self.root)
+        self.out = self.root / 'ergebnis'
+        patcher = mock.patch.object(hb, 'make_mp3', return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_neu_erzeugt_nur_die_gewaehlte_stelle(self):
+        with Engine() as engine:
+            self.assertEqual(hb.main(run_args(self.chapter, self.out, engine.url)), 0)
+            before = len(engine.requests)
+            self.assertEqual(hb.main(run_args(self.chapter, self.out, engine.url, neu='2')), 0)
+            self.assertEqual(len(engine.requests) - before, 1)
+            self.assertIn('Ein Satz mit', engine.requests[-1]['text'])
+        rows = json.loads((self.out / 'abschnitte.json').read_text(encoding='utf-8'))
+        self.assertFalse(rows[1]['reused'])
+        self.assertTrue(rows[0]['reused'] and rows[2]['reused'])
+
+    def test_neu_ohne_angabe_nimmt_wieder_auf(self):
+        with Engine() as engine:
+            hb.main(run_args(self.chapter, self.out, engine.url))
+            before = len(engine.requests)
+            self.assertEqual(hb.main(run_args(self.chapter, self.out, engine.url)), 0)
+        self.assertEqual(len(engine.requests), before)
+
+
+class DialogSchalterTest(unittest.TestCase):
+    """`--dialog true|false` überstimmt das Buch; ohne Angabe gilt stimmen.yml."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.chapter = dialogue_section(self.root)
+        self.out = self.root / 'ergebnis'
+        patcher = mock.patch.object(hb, 'make_mp3', return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def plan(self, *extra):
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            code = hb.main(['kosten', '--chapter', str(self.chapter), '--buch', str(self.root),
+                            '--json', *extra])
+        self.assertEqual(code, 0, stdout.getvalue())
+        return json.loads(stdout.getvalue())['sprecher']['an']
+
+    def test_false_schaltet_dialoge_aus(self):
+        cast_file(self.root, dialoge=True)
+        self.assertFalse(self.plan('--dialog', 'false'))
+        with Engine() as engine:
+            self.assertEqual(hb.main(run_args(self.chapter, self.out, engine.url, buch=str(self.root),
+                                              dialog='false')), 0)
+        self.assertEqual({request['voice_path'] for request in engine.requests}, {'samples/Juri.mp3'})
+        meta = hb.yaml.safe_load((self.out / 'hoerbuch.yml').read_text(encoding='utf-8'))
+        self.assertFalse(meta['sprecher']['an'])
+
+    def test_true_schaltet_dialoge_ein(self):
+        cast_file(self.root, dialoge=False)
+        self.assertTrue(self.plan('--dialog', 'true'))
+        with Engine() as engine:
+            self.assertEqual(hb.main(run_args(self.chapter, self.out, engine.url, buch=str(self.root),
+                                              dialog='true')), 0)
+        self.assertIn('samples/Mina.mp3', [request['voice_path'] for request in engine.requests])
+
+    def test_ohne_angabe_gilt_das_buch(self):
+        cast_file(self.root, dialoge=True)
+        self.assertTrue(self.plan())
+        cast_file(self.root, dialoge=False)
+        self.assertFalse(self.plan())
+
+
+class DienstWechselTest(unittest.TestCase):
+    """Wiederverwendet wird nur, was mit demselben Dienst, derselben Stimme und demselben Dienstmodell entstand."""
+
+    KEY = 'geheim-testschluessel-123'
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.chapter = make_chapter(self.root, sections=2)
+        self.out = self.root / 'exports' / 'hoerbuch' / self.chapter.name    # dort sucht `freigabe`
+        patcher = mock.patch.object(hb, 'make_mp3', return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        cast_file(self.root, dialoge=False)
+        environ = mock.patch.dict('os.environ', {'ELEVENLABS_API_KEY': self.KEY})
+        environ.start()
+        self.addCleanup(environ.stop)
+
+    def args(self, **kw):
+        values = dict(dienst='elevenlabs', voice='el-erzaehler-01', engine='http://127.0.0.1:9',
+                      dienst_modell=hb.sprecher.ELEVENLABS_MODELL)
+        values.update(kw)
+        return run_args(self.chapter, self.out, values.pop('engine'), buch=str(self.root), **values)
+
+    def speak(self, service, **kw):
+        """Einen Dienstlauf mit Bestätigungsmarke fahren; liefert den Aufruf zurück."""
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            self.assertEqual(hb.main(self.args(**kw)), 3)
+        mark = re.search(r'--kosten-bestaetigt ([0-9a-f]+)', stdout.getvalue()).group(1)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(hb.main(self.args(kosten_bestaetigt=mark, **kw)), 0)
+        return service
+
+    def plan(self, *extra):
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            self.assertEqual(hb.main(['kosten', '--chapter', str(self.chapter), '--buch', str(self.root),
+                                      '--output', str(self.out), '--json', *extra]), 0)
+        return json.loads(stdout.getvalue())['kosten']
+
+    def test_lokal_nach_elevenlabs_ist_neu(self):
+        with Engine() as engine:
+            self.assertEqual(hb.main(run_args(self.chapter, self.out, engine.url, buch=str(self.root))), 0)
+        self.assertEqual(self.plan('--dienst', 'lokal')['neu'], [], 'lokal bleibt wiederverwendbar')
+        with ElevenLabs() as service, mock.patch.object(hb.sprecher, 'ELEVENLABS_BASE', service.url):
+            kosten = self.plan('--dienst', 'elevenlabs', '--voice', 'el-erzaehler-01')
+            self.assertEqual(kosten['neu'], [1, 2], 'anderer Dienst heißt neu')
+            self.assertEqual(kosten['wiederverwendet'], [])
+            self.speak(service)
+            self.assertEqual(len(service.posts()), 2)
+
+    def test_zurueck_auf_lokal_ist_neu(self):
+        with ElevenLabs() as service, mock.patch.object(hb.sprecher, 'ELEVENLABS_BASE', service.url):
+            self.speak(service)
+        self.assertEqual(self.plan('--dienst', 'lokal')['neu'], [1, 2], 'Rückweg ist auch neu')
+        with ElevenLabs() as service, mock.patch.object(hb.sprecher, 'ELEVENLABS_BASE', service.url):
+            self.assertEqual(self.plan('--dienst', 'elevenlabs', '--voice', 'el-erzaehler-01')['neu'], [],
+                             'derselbe Dienst nimmt wieder auf')
+
+    def test_stimmenwechsel_beim_dienst_ist_neu(self):
+        with ElevenLabs() as service, mock.patch.object(hb.sprecher, 'ELEVENLABS_BASE', service.url):
+            self.speak(service)
+            self.assertEqual(self.plan('--dienst', 'elevenlabs', '--voice', 'el-erzaehler-02')['neu'], [1, 2])
+            self.assertEqual(self.plan('--dienst', 'elevenlabs', '--voice', 'el-erzaehler-01')['neu'], [])
+
+    def test_modellwechsel_beim_dienst_ist_neu(self):
+        with ElevenLabs() as service, mock.patch.object(hb.sprecher, 'ELEVENLABS_BASE', service.url):
+            self.speak(service)
+            self.assertEqual(self.plan('--dienst', 'elevenlabs', '--voice', 'el-erzaehler-01')['neu'], [],
+                             'gleiches Modell nimmt wieder auf')
+            self.assertEqual(self.plan('--dienst', 'elevenlabs', '--voice', 'el-erzaehler-01',
+                                       '--dienst-modell', 'anderes-modell')['neu'], [1, 2])
+
+    def test_freigabe_nach_dienstlauf_ohne_dialoge(self):
+        with ElevenLabs() as service, mock.patch.object(hb.sprecher, 'ELEVENLABS_BASE', service.url):
+            self.speak(service)
+        self.assertEqual(hb.main(['freigabe', '--chapter', str(self.chapter), '--buch', str(self.root),
+                                  '--setzen', '--von', 'Peter']), 0)
+        self.assertEqual(hb.main(['freigabe', '--chapter', str(self.chapter), '--buch', str(self.root)]), 0)
+        with ElevenLabs() as service, mock.patch.object(hb.sprecher, 'ELEVENLABS_BASE', service.url):
+            self.speak(service, voice='el-erzaehler-02')
+        self.assertEqual(hb.main(['freigabe', '--chapter', str(self.chapter), '--buch', str(self.root)]), 1,
+                         'andere Stimme macht die Freigabe veraltet')
+
+    def test_abschnitte_aus_020_bleiben_gueltig(self):
+        with Engine() as engine:
+            self.assertEqual(hb.main(run_args(self.chapter, self.out, engine.url, buch=str(self.root))), 0)
+        self.assertEqual(self.plan('--dienst', 'lokal')['neu'], [])
+        meta_path = self.out / 'hoerbuch.yml'
+        meta = hb.yaml.safe_load(meta_path.read_text(encoding='utf-8'))
+        for key in ('dienst', 'dienst_modell', 'sprecher'):      # Stand aus 0.2.0: diese Angaben fehlen
+            meta.pop(key, None)
+        meta_path.write_text(hb.yaml.safe_dump(meta, allow_unicode=True, sort_keys=False), encoding='utf-8')
+        self.assertEqual(hb.main(['freigabe', '--chapter', str(self.chapter), '--buch', str(self.root),
+                                  '--setzen', '--von', 'Peter']), 0)
+        self.assertEqual(hb.main(['freigabe', '--chapter', str(self.chapter), '--buch', str(self.root)]), 0)
+
+
+class ErzaehlerstimmeTest(unittest.TestCase):
+    """Die Erzählerstimme aus dem Buch gilt auch ohne `--voice`; ohne Eintrag bleibt die Vorgabe."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.chapter = make_chapter(self.root, sections=2)
+        self.out = self.root / 'exports' / 'hoerbuch' / self.chapter.name
+        patcher = mock.patch.object(hb, 'make_mp3', return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_stimme_aus_dem_buch_wird_gesprochen(self):
+        cast_file(self.root, dialoge=False, erzaehler=('Mina', 'el-erzaehler-01'))
+        with Engine() as engine:
+            self.assertEqual(hb.main(run_args(self.chapter, self.out, engine.url, buch=str(self.root),
+                                              voice='')), 0)
+        self.assertEqual({request['voice_path'] for request in engine.requests}, {'samples/Mina.mp3'})
+        meta = hb.yaml.safe_load((self.out / 'hoerbuch.yml').read_text(encoding='utf-8'))
+        self.assertEqual(meta['voice'], 'Mina')
+        self.assertEqual(meta['sprecher']['stimme'], 'Mina')
+
+    def test_ohne_eintrag_bleiben_abschnitte_aus_020_gueltig(self):
+        with Engine() as engine:
+            self.assertEqual(hb.main(run_args(self.chapter, self.out, engine.url, buch=str(self.root),
+                                              voice='')), 0)
+        self.assertEqual({request['voice_path'] for request in engine.requests}, {'samples/Juri.mp3'})
+        meta_path = self.out / 'hoerbuch.yml'
+        meta = hb.yaml.safe_load(meta_path.read_text(encoding='utf-8'))
+        self.assertEqual(meta['voice'], hb.DEFAULT_VOICE)
+        for key in ('dienst', 'dienst_modell', 'sprecher'):      # Stand aus 0.2.0
+            meta.pop(key, None)
+        meta_path.write_text(hb.yaml.safe_dump(meta, allow_unicode=True, sort_keys=False), encoding='utf-8')
+        self.assertEqual(hb.main(['freigabe', '--chapter', str(self.chapter), '--buch', str(self.root),
+                                  '--setzen', '--von', 'Peter']), 0)
+        self.assertEqual(hb.main(['freigabe', '--chapter', str(self.chapter), '--buch', str(self.root)]), 0)
+        with Engine() as engine:
+            self.assertEqual(hb.main(run_args(self.chapter, self.out, engine.url, buch=str(self.root),
+                                              voice='')), 0)
+            self.assertEqual(len(engine.requests), 0, 'nichts neu vertonen')
 
 
 if __name__ == '__main__':
