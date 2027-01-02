@@ -6,12 +6,21 @@ ist für Prüfung und Handbetrieb gedacht. Das Plugin lädt keine Gewichte und b
 Stimme: Es spricht die lokal laufende Engine über HTTP an (Vorgabe `http://127.0.0.1:8080`).
 
 Aufrufe:
-  hoerbuch.py prepare  --chapter <kapitelordner> --output <ordner> [--section <datei> ...]
+  hoerbuch.py prepare  --chapter <kapitelordner> --output <ordner> [--section <datei> ...] [--buch <wurzel>]
   hoerbuch.py check    --chapter <kapitelordner> [--section <datei> ...]
   hoerbuch.py run      --chapter <kapitelordner> --output <ordner> --engine <url> --deadline-seconds <n>
                        --model <name> --voice <name> --engine-ref <commit> --tag <tag>
-                       [--run-url <url>] [--vollstaendig true|false] [--section <datei> ...]
+                       [--run-url <url>] [--vollstaendig true|false] [--section <datei> ...] [--buch <wurzel>]
   hoerbuch.py assemble --output <ordner>
+  hoerbuch.py aussprache --buch <wurzel> [--chapter <kapitelordner>] [--offen] [--json]
+  hoerbuch.py aussprache --buch <wurzel> --setzen "<Begriff>" --sprech "<Sprechweise>" [--von <Name>] [--notiz "…"]
+  hoerbuch.py aussprache --buch <wurzel> --entfernen "<Begriff>"
+  hoerbuch.py freigabe --chapter <kapitelordner> --buch <wurzel> --setzen --von <Name> [--notiz "…"]
+  hoerbuch.py freigabe --chapter <kapitelordner> --buch <wurzel> [--zuruecknehmen] [--json]
+
+Aussprache und Freigabe liegen im Buch, nicht im Plugin:
+  exports/hoerbuch/aussprache.yml      bestätigte Aussprache je Begriff (Begriffsliste, Figuren, Orte)
+  exports/hoerbuch/<kapitel>/freigabe.yml   Freigabe des Kapitels nach der Hörkontrolle
 
 Ergebnis im Ausgabeordner (Schnittstelle zu hoerbuch.yml):
   lesetext.txt     vorgelesener Text, Abschnitte durch Leerzeile getrennt
@@ -63,6 +72,10 @@ LICENSE_URL = f'https://huggingface.co/{MODEL["repo"]}/blob/{MODEL["revision"]}/
 COMMERCIAL_FREE_EUR = 200000
 TIMEOUT_MIN_SECONDS = 30
 PAUSE_SECONDS = 0.45
+
+PRONUNCIATION_FILE = Path('exports') / 'hoerbuch' / 'aussprache.yml'
+APPROVAL_ROOT = Path('exports') / 'hoerbuch'
+TERM_KINDS = {'name': 'Figur', 'place': 'Ort', 'term': 'Begriff'}
 
 MARKER = re.compile(r'\[(?:PLATZHALTER-[A-ZÄÖÜ][A-ZÄÖÜ -]*|(?:QUELLE|MEDIZIN|RECHT|KONTINUITÄT|ÜBERSETZUNG) PRÜFEN)(?::[^\]]*)?\]')
 WORD = re.compile(r"[0-9A-Za-zÄÖÜäöüß]+(?:['’][0-9A-Za-zÄÖÜäöüß]+)*")
@@ -175,8 +188,13 @@ def manuscript_words(text):
     return words(merged)
 
 
-def section_text(path):
-    """Titel und Lesetext eines Abschnitts; die Datei wird nur gelesen, nie geändert."""
+def section_text(path, terms=None):
+    """Titel und Lesetext eines Abschnitts; die Datei wird nur gelesen, nie geändert.
+
+    Der Wortvergleich läuft vor der Aussprache: Er prüft das Manuskript gegen den Lesetext,
+    nicht gegen die Sprechschreibweise. Erst danach kommen die bestätigten Begriffe hinein,
+    und die Prüfsumme gilt für den Text, der wirklich gesprochen wird.
+    """
     path = Path(path)
     text = path.read_text(encoding='utf-8')
     meta, body = split_front_matter(text)
@@ -191,13 +209,15 @@ def section_text(path):
         where = 'Länge' if first is None else f'Wort {first + 1} ({expected[first]!r} gegen {actual[first]!r})'
         raise HoerbuchError(f'{path.name}: Lesetext weicht vom Manuskript ab ({where})')
     read = f'{title}.\n\n{spoken(body)}' if title else spoken(body)
+    spoken_text, applied = apply_pronunciation(read, terms or {})
     return {
         'path': path,
         'title': title,
-        'text': read,
+        'text': spoken_text,
         'words': len(expected),
         'markers': len(MARKER.findall(body)),
-        'sha256': hashlib.sha256(read.encode('utf-8')).hexdigest(),
+        'sha256': hashlib.sha256(spoken_text.encode('utf-8')).hexdigest(),
+        'aussprache': applied,
     }
 
 
@@ -254,6 +274,143 @@ def select(folder, chapters, wanted):
     if unknown:
         raise UsageError('Abschnitte gehören nicht zu diesem Kapitel: ' + ', '.join(unknown))
     return sorted(chosen)
+
+
+# ---------------------------------------------------------------- Aussprache
+
+def read_yaml(path):
+    """YAML-Datei lesen; fehlt sie, kommt {} zurück. Kaputtes YAML ist ein Fehler, kein stiller Rückfall."""
+    path = Path(path)
+    if not path.is_file():
+        return {}
+    try:
+        data = yaml.safe_load(path.read_text(encoding='utf-8'))
+    except yaml.YAMLError as error:
+        raise HoerbuchError(f'{path.name} ist kein gültiges YAML: {error.__class__.__name__}') from error
+    return data if isinstance(data, dict) else {}
+
+
+def load_pronunciation(base='.'):
+    """Bestätigte Aussprache aus exports/hoerbuch/aussprache.yml, Schlüssel = Begriff in Kleinschreibung."""
+    entries = {}
+    for item in read_yaml(Path(base) / PRONUNCIATION_FILE).get('terms') or []:
+        if not isinstance(item, dict):
+            continue
+        begriff = ' '.join(str(item.get('begriff') or '').split())
+        sprech = ' '.join(str(item.get('sprech') or '').split())
+        if begriff and sprech:
+            entries[begriff.casefold()] = {'begriff': begriff, 'sprech': sprech,
+                                           'von': str(item.get('von') or ''), 'am': str(item.get('am') or ''),
+                                           'notiz': str(item.get('notiz') or '')}
+    return entries
+
+
+def save_pronunciation(base, entries):
+    path = Path(base) / PRONUNCIATION_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows = [entries[key] for key in sorted(entries)]
+    path.write_text(yaml.safe_dump({'version': 1, 'terms': rows}, allow_unicode=True, sort_keys=False),
+                    encoding='utf-8')
+    return path
+
+
+def book_terms(base='.'):
+    """Begriffe, deren Aussprache vor dem ersten Abschnitt feststehen muss: Begriffsliste (#75), Figuren, Orte."""
+    base = Path(base)
+    found = []
+    for entry in read_yaml(base / 'translation' / 'terms.yml').get('terms') or []:
+        if isinstance(entry, dict):
+            kind = str(entry.get('kind') or 'term')
+            if kind in TERM_KINDS:      # Anrede und „bleibt unübersetzt“ brauchen keine Sprechweise
+                found.append((str(entry.get('source') or ''), TERM_KINDS[kind]))
+    for figure in read_yaml(base / 'ghostwriter.yml').get('characters') or []:
+        if isinstance(figure, dict):
+            found.append((str(figure.get('name') or ''), 'Figur'))
+    for place in read_yaml(base / 'story' / 'places.yml').get('places') or []:
+        if isinstance(place, dict):
+            found.append((str(place.get('name') or ''), 'Ort'))
+            found += [(str(alias), 'Ort') for alias in place.get('aliases') or []]
+    terms, seen = [], set()
+    for begriff, quelle in found:
+        begriff = ' '.join(begriff.split())
+        if begriff and begriff.casefold() not in seen:
+            seen.add(begriff.casefold())
+            terms.append({'begriff': begriff, 'quelle': quelle})
+    return terms
+
+
+def _term_pattern(names):
+    """Ein Muster für alle Begriffe, längster zuerst, nur ganze Wörter, Groß- und Kleinschreibung egal."""
+    names = [name for name in names if name]
+    if not names:
+        return None
+    ordered = sorted(names, key=len, reverse=True)
+    return re.compile(r'(?<!\w)(?:' + '|'.join(re.escape(name) for name in ordered) + r')(?!\w)', re.IGNORECASE)
+
+
+def apply_pronunciation(text, entries):
+    """Bestätigte Aussprache einsetzen: ein Durchgang, längster Begriff zuerst, kein Ersetzen im Ersetzten."""
+    pattern = _term_pattern([entry['begriff'] for entry in entries.values()])
+    if pattern is None or not text:
+        return text, []
+    index = {entry['begriff'].casefold(): entry for entry in entries.values()}
+    counts = {}
+
+    def substitute(match):
+        key = match.group(0).casefold()
+        counts[key] = counts.get(key, 0) + 1
+        return index[key]['sprech']
+
+    replaced = pattern.sub(substitute, text)
+    applied = [{'begriff': index[key]['begriff'], 'sprech': index[key]['sprech'], 'anzahl': counts[key]}
+               for key in sorted(counts)]
+    return replaced, applied
+
+
+def open_terms(text, entries, candidates):
+    """Begriffe des Buchs, die im Text vorkommen und noch keine bestätigte Aussprache haben."""
+    missing = [item['begriff'] for item in candidates if item['begriff'].casefold() not in entries]
+    pattern = _term_pattern(missing)
+    if pattern is None or not text:
+        return []
+    seen = {}
+    for match in pattern.finditer(text):
+        seen.setdefault(match.group(0).casefold(), match.group(0))
+    return sorted(seen.values(), key=str.casefold)
+
+
+def chapter_text(chapter, wanted, terms):
+    """Lesetext aller gewählten Abschnitte, mit Aussprache – Grundlage der Begriffsprüfung."""
+    chapters = chapter_sections(chapter)
+    return '\n\n'.join(section_text(path, terms)['text'] for _, path in select(Path(chapter), chapters, wanted))
+
+
+def chapter_fingerprint(chapter, wanted, terms):
+    """Stand des Kapitels: Prüfsumme über die Lesetexte aller Abschnitte, Zahl der Abschnitte."""
+    chapters = chapter_sections(chapter)
+    chosen = select(Path(chapter), chapters, wanted)
+    shas = [section_text(path, terms)['sha256'] for _, path in chosen]
+    return hashlib.sha256(''.join(shas).encode('utf-8')).hexdigest(), len(chosen)
+
+
+# ---------------------------------------------------------------- Freigabe
+
+def approval_path(chapter, base='.'):
+    return Path(base) / APPROVAL_ROOT / Path(chapter).name / 'freigabe.yml'
+
+
+def approval_state(chapter, base='.', fingerprint=''):
+    """Freigabe eines Kapitels: offen (keine), freigegeben (Stand passt) oder veraltet (Text geändert)."""
+    data = read_yaml(approval_path(chapter, base))
+    if not data:
+        return {'status': 'offen'}
+    count = data.get('abschnitte')
+    state = {'status': 'freigegeben', 'stand': str(data.get('stand') or ''),
+             'von': str(data.get('von') or ''), 'am': str(data.get('am') or ''),
+             'abschnitte': count if isinstance(count, int) else 0, 'notiz': str(data.get('notiz') or '')}
+    if fingerprint and state['stand'] != fingerprint:
+        state['status'] = 'veraltet'
+    return state
 
 
 # ---------------------------------------------------------------- WAV
@@ -372,10 +529,10 @@ def synthesize(engine, text, voice, timeout):
 
 # ---------------------------------------------------------------- Ablauf
 
-def prepare(chapter, out, wanted):
+def prepare(chapter, out, wanted, terms=None, base='.'):
     chapters = chapter_sections(chapter)
     chosen = select(Path(chapter), chapters, wanted)
-    entries = [{'number': number, **section_text(path)} for number, path in chosen]
+    entries = [{'number': number, **section_text(path, terms)} for number, path in chosen]
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     text = '\n\n'.join(entry['text'] for entry in entries)
@@ -385,9 +542,20 @@ def prepare(chapter, out, wanted):
     if readme.is_file():
         title = next((line[2:].strip() for line in readme.read_text(encoding='utf-8').splitlines()
                       if line.startswith('# ')), '')
+    applied = {}
+    for entry in entries:
+        for item in entry['aussprache']:
+            row = applied.setdefault(item['begriff'].casefold(),
+                                     {'begriff': item['begriff'], 'sprech': item['sprech'], 'anzahl': 0})
+            row['anzahl'] += item['anzahl']
+    pronunciation = {'datei': PRONUNCIATION_FILE.as_posix(),
+                     'angewandt': [applied[key] for key in sorted(applied)],
+                     'offen': open_terms(text, terms or {}, book_terms(base))}
     return {'chapter': Path(chapter).as_posix(), 'folder': Path(chapter).name,
             'title': title or Path(chapter).name, 'entries': entries, 'chosen': chosen,
-            'vollstaendig': len(chosen) == len(chapters), 'lesetext': text}
+            'vollstaendig': len(chosen) == len(chapters), 'lesetext': text,
+            'aussprache': pronunciation,
+            'fingerprint': hashlib.sha256(''.join(entry['sha256'] for entry in entries).encode('utf-8')).hexdigest()}
 
 
 def _write(out, name, rows, report):
@@ -403,14 +571,18 @@ def run(args):
     out.mkdir(parents=True, exist_ok=True)
     if not engine_ready(args.engine):
         raise HoerbuchError(f'Die Engine antwortet nicht unter {args.engine}/readyz; Server starten oder Adresse prüfen')
-    data = prepare(args.chapter, out, args.section)
+    data = prepare(args.chapter, out, args.section, load_pronunciation(args.buch), args.buch)
     if (args.vollstaendig == 'true') != data['vollstaendig']:
         print('::warning::--vollstaendig passt nicht zur Abschnittsliste; es gilt die Liste', flush=True)
+    if data['aussprache']['offen']:
+        print('::warning::Aussprache noch nicht bestätigt: ' + ', '.join(data['aussprache']['offen'])
+              + f' – vor der Freigabe in {PRONUNCIATION_FILE.as_posix()} festlegen (aussprache --setzen)', flush=True)
     total, rows, frames, params = len(data['chosen']), [], {}, None
     report = {'status': 'läuft', 'model': args.model, 'voice': args.voice, 'engine': args.engine,
               'engine_ref': args.engine_ref, 'model_revision': MODEL['revision'],
               'decoder_revision': DECODER['revision'], 'deadline_seconds': deadline,
-              'sections': rows, 'reused': 0, 'generated': 0, 'failed': 0}
+              'sections': rows, 'reused': 0, 'generated': 0, 'failed': 0,
+              'aussprache': data['aussprache']}
     for entry in data['entries']:
         number, path, sha = entry['number'], entry['path'], entry['sha256']
         target = out / f'abschnitt-{number:02}.wav'
@@ -459,7 +631,11 @@ def run(args):
     chapter_audio = assemble(out, params, frames, rows, data['vollstaendig'])
     report['chapter_audio'] = chapter_audio
     _write(out, 'abschnitte.json', rows, report)
-    write_metadata(out, data, args, rows, chapter_audio)
+    freigabe = approval_state(args.chapter, args.buch, data['fingerprint'])
+    if freigabe['status'] != 'freigegeben':
+        print(f'::warning::Kapitel ist nicht freigegeben ({freigabe["status"]}); Freigabe nach der Hörkontrolle '
+              'mit `freigabe --setzen --von <Name>`', flush=True)
+    write_metadata(out, data, args, rows, chapter_audio, freigabe)
     return data, rows, chapter_audio
 
 
@@ -496,13 +672,14 @@ def make_mp3(source, target):
     return target if done.returncode == 0 and target.is_file() else None
 
 
-def write_metadata(out, data, args, rows, chapter_audio):
+def write_metadata(out, data, args, rows, chapter_audio, freigabe=None):
     voice = VOICES.get(args.voice, {})
     payload = {
         'chapter': data['chapter'],
         'folder': data['folder'],
         'title': data['title'],
         'tag': args.tag,
+        'stand': data['fingerprint'],
         'model': args.model,
         'model_revision': MODEL['revision'],
         'decoder': {'name': DECODER['name'], 'repo': DECODER['repo'], 'revision': DECODER['revision']},
@@ -515,6 +692,8 @@ def write_metadata(out, data, args, rows, chapter_audio):
                      for row in rows],
         'vollstaendig': bool(data['vollstaendig'] and len(rows) == len(data['chosen'])),
         'audio': chapter_audio,
+        'aussprache': data['aussprache'],
+        'freigabe': freigabe or {'status': 'offen'},
         'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
         'run': args.run_url or '',
         'license': {
@@ -533,10 +712,14 @@ def write_metadata(out, data, args, rows, chapter_audio):
 # ---------------------------------------------------------------- Befehle
 
 def cmd_prepare(args):
-    data = prepare(args.chapter, args.output, args.section)
+    data = prepare(args.chapter, args.output, args.section, load_pronunciation(args.buch), args.buch)
     print(f'{len(data["entries"])} Abschnitte, {sum(entry["words"] for entry in data["entries"])} Wörter, '
           f'{sum(entry["markers"] for entry in data["entries"])} Marker entfernt, '
           f'vollständig={str(data["vollstaendig"]).lower()}')
+    applied = data['aussprache']['angewandt']
+    print(f'Aussprache: {len(applied)} Begriffe eingesetzt, {len(data["aussprache"]["offen"])} offen')
+    if data['aussprache']['offen']:
+        print('  offen: ' + ', '.join(data['aussprache']['offen']))
     return 0
 
 
@@ -581,6 +764,113 @@ def cmd_assemble(args):
     return 0 if result else 1
 
 
+def cmd_aussprache(args):
+    """Begriffe sammeln, bestätigen, entfernen und die offenen eines Kapitels melden."""
+    base = args.buch
+    entries = load_pronunciation(base)
+    if args.setzen:
+        begriff = ' '.join(args.setzen.split())
+        sprech = ' '.join((args.sprech or '').split())
+        if not begriff or not sprech:
+            raise UsageError('aussprache --setzen "<Begriff>" braucht --sprech "<Sprechweise>"')
+        entries[begriff.casefold()] = {'begriff': begriff, 'sprech': sprech, 'von': args.von,
+                                       'am': time.strftime('%Y-%m-%d', time.gmtime()), 'notiz': args.notiz}
+        path = save_pronunciation(base, entries)
+        print(f'✓ {begriff} → {sprech} ({path.as_posix()})')
+        return 0
+    if args.entfernen:
+        begriff = ' '.join(args.entfernen.split())
+        if begriff.casefold() not in entries:
+            raise UsageError(f'Keine bestätigte Aussprache für „{begriff}“')
+        del entries[begriff.casefold()]
+        save_pronunciation(base, entries)
+        print(f'✓ Aussprache für „{begriff}“ entfernt')
+        return 0
+    candidates = book_terms(base)
+    offen = []
+    if args.chapter:
+        text = chapter_text(args.chapter, args.section, entries)
+        offen = open_terms(text, entries, candidates)
+    rows = [{'begriff': item['begriff'], 'quelle': item['quelle'],
+             'sprech': entries.get(item['begriff'].casefold(), {}).get('sprech', ''),
+             'von': entries.get(item['begriff'].casefold(), {}).get('von', ''),
+             'am': entries.get(item['begriff'].casefold(), {}).get('am', '')}
+            for item in candidates]
+    known = {item['begriff'].casefold() for item in candidates}
+    rows += [{'begriff': entry['begriff'], 'quelle': 'zusätzlich', 'sprech': entry['sprech'],
+              'von': entry['von'], 'am': entry['am']}
+             for key, entry in sorted(entries.items()) if key not in known]
+    if args.json:
+        print(json.dumps({'datei': PRONUNCIATION_FILE.as_posix(), 'terms': rows, 'offen': offen},
+                         ensure_ascii=False, indent=2))
+    else:
+        print(f'Aussprache ({PRONUNCIATION_FILE.as_posix()}): {len(entries)} bestätigt, '
+              f'{len(rows) - len(entries)} ohne Sprechweise')
+        for row in rows:
+            mark = f'→ {row["sprech"]}' if row['sprech'] else '→ noch offen'
+            print(f'- {row["begriff"]} {mark} ({row["quelle"]})')
+        if args.chapter:
+            print(f'Kapitel {Path(args.chapter).name}: {len(offen)} Begriffe ohne bestätigte Aussprache')
+            for begriff in offen:
+                print(f'  offen: {begriff}')
+    return 1 if (args.offen and offen) else 0
+
+
+def cmd_freigabe(args):
+    """Freigabe eines Kapitels setzen, zurücknehmen oder prüfen."""
+    base, chapter = args.buch, args.chapter
+    terms = load_pronunciation(base)
+    fingerprint, count = chapter_fingerprint(chapter, (), terms)
+    if args.zuruecknehmen:
+        path = approval_path(chapter, base)
+        if not path.is_file():
+            print('Keine Freigabe vorhanden; nichts zu tun.')
+            return 0
+        path.unlink()
+        print(f'✓ Freigabe für {Path(chapter).name} zurückgenommen')
+        return 0
+    if args.setzen:
+        if not args.von.strip():
+            raise UsageError('freigabe --setzen braucht --von "<Name>" (wer freigegeben hat)')
+        offen = open_terms(chapter_text(chapter, (), terms), terms, book_terms(base))
+        if offen:
+            raise HoerbuchError('Aussprache zuerst bestätigen (vorab): ' + ', '.join(offen)
+                                + ' – `aussprache --setzen "<Begriff>" --sprech "<Sprechweise>"`')
+        meta = read_yaml(Path(base) / APPROVAL_ROOT / Path(chapter).name / 'hoerbuch.yml')
+        if not meta:
+            raise HoerbuchError(f'{Path(chapter).name} ist nicht vertont: '
+                                f'{(APPROVAL_ROOT / Path(chapter).name / "hoerbuch.yml").as_posix()} fehlt')
+        if not meta.get('vollstaendig'):
+            raise HoerbuchError(f'{Path(chapter).name} ist nur teilweise vertont (vollstaendig: false); '
+                                'erst das ganze Kapitel erzeugen')
+        if str(meta.get('stand') or '') != fingerprint:
+            raise HoerbuchError(f'Der Lesetext von {Path(chapter).name} hat sich seit der Vertonung geändert '
+                                '(Stand passt nicht); erst neu vertonen, dann freigeben')
+        path = approval_path(chapter, base)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(yaml.safe_dump({'chapter': Path(chapter).as_posix(), 'folder': Path(chapter).name,
+                                        'stand': fingerprint, 'abschnitte': count,
+                                        'von': args.von.strip(),
+                                        'am': time.strftime('%Y-%m-%d', time.gmtime()),
+                                        'notiz': args.notiz}, allow_unicode=True, sort_keys=False),
+                        encoding='utf-8')
+        print(f'✓ {Path(chapter).name} freigegeben ({count} Abschnitte, Stand {fingerprint[:8]}, von {args.von.strip()})')
+        return 0
+    state = approval_state(chapter, base, fingerprint)
+    if args.json:
+        print(json.dumps({'chapter': Path(chapter).as_posix(), 'stand': fingerprint, **state},
+                         ensure_ascii=False, indent=2))
+    elif state['status'] == 'freigegeben':
+        print(f'✓ {Path(chapter).name}: freigegeben von {state["von"]} am {state["am"]} '
+              f'({state["abschnitte"]} Abschnitte, Stand {state["stand"][:8]})')
+    elif state['status'] == 'veraltet':
+        print(f'✗ {Path(chapter).name}: Freigabe veraltet – der Lesetext hat sich geändert '
+              f'(freigegeben {state["stand"][:8]}, jetzt {fingerprint[:8]}). Neu anhören und neu freigeben.')
+    else:
+        print(f'✗ {Path(chapter).name}: nicht freigegeben')
+    return 0 if state['status'] == 'freigegeben' else 1
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='command', required=True)
@@ -589,6 +879,7 @@ def main(argv=None):
         target.add_argument('--chapter', required=True, help='Kapitelordner (chapters/<kapitel>)')
         target.add_argument('--section', action='append', default=[],
                             help='Abschnittsdatei; mehrfach möglich, leer = alle Abschnitte')
+        target.add_argument('--buch', default='.', help='Wurzel des Buchs (Vorgabe: der aktuelle Ordner)')
 
     prepare_parser = sub.add_parser('prepare', help='nur den Lesetext schreiben, ohne Engine')
     common(prepare_parser)
@@ -617,6 +908,31 @@ def main(argv=None):
     assemble_parser = sub.add_parser('assemble', help='kapitel.wav und kapitel.mp3 aus vorhandenen Abschnitten')
     assemble_parser.add_argument('--output', required=True)
     assemble_parser.set_defaults(func=cmd_assemble)
+
+    pronunciation_parser = sub.add_parser('aussprache', help='Aussprache von Namen, Orten und Begriffen festlegen und prüfen')
+    pronunciation_parser.add_argument('--buch', default='.', help='Wurzel des Buchs (Vorgabe: der aktuelle Ordner)')
+    pronunciation_parser.add_argument('--chapter', help='Kapitelordner; dann zählen nur Begriffe dieses Kapitels')
+    pronunciation_parser.add_argument('--section', action='append', default=[],
+                                      help='Abschnittsdatei; mehrfach möglich, leer = alle Abschnitte')
+    pronunciation_parser.add_argument('--offen', action='store_true',
+                                      help='Rückgabe 1, wenn im Kapitel Begriffe ohne bestätigte Aussprache stehen')
+    pronunciation_parser.add_argument('--setzen', metavar='BEGRIFF', help='Begriff, dessen Aussprache gilt')
+    pronunciation_parser.add_argument('--sprech', metavar='TEXT', help='Sprechweise, z. B. „Moi-ra“')
+    pronunciation_parser.add_argument('--entfernen', metavar='BEGRIFF', help='bestätigte Aussprache wieder entfernen')
+    pronunciation_parser.add_argument('--von', default='', help='wer die Aussprache bestätigt hat')
+    pronunciation_parser.add_argument('--notiz', default='')
+    pronunciation_parser.add_argument('--json', action='store_true')
+    pronunciation_parser.set_defaults(func=cmd_aussprache)
+
+    approval_parser = sub.add_parser('freigabe', help='Freigabe eines Kapitels setzen, zurücknehmen oder prüfen')
+    approval_parser.add_argument('--chapter', required=True, help='Kapitelordner (chapters/<kapitel>)')
+    approval_parser.add_argument('--buch', default='.', help='Wurzel des Buchs (Vorgabe: der aktuelle Ordner)')
+    approval_parser.add_argument('--setzen', action='store_true', help='Freigabe erteilen (nach der Hörkontrolle)')
+    approval_parser.add_argument('--zuruecknehmen', action='store_true', help='Freigabe entziehen')
+    approval_parser.add_argument('--von', default='', help='wer freigibt')
+    approval_parser.add_argument('--notiz', default='')
+    approval_parser.add_argument('--json', action='store_true')
+    approval_parser.set_defaults(func=cmd_freigabe)
 
     args = parser.parse_args(argv)
     if args.command == 'run' and args.model != MODEL['name']:
