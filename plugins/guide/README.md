@@ -13,6 +13,7 @@ Führer-Bücher als Einheiten planen: Gerüst, Steckbrief, Ortsangaben, Seekarte
 - **GPX:** Wegpunkte je Kapitel als GPX 1.1, nur bestätigte Positionen, optional GeoJSON (`exports/gpx.py`).
 - **Übersichtskarte:** je Kapitel aus den bestätigten Ortsfeldern, OpenStreetMap-Kacheln, Lizenznachweis auf der Karte und in `karten.yml`, KI-Bilder nur als Skizze (`scripts/karte.py`).
 - **Geocoding:** Vorschläge aus Ortsnamen über Nominatim, immer `position.source: suggested`, erst nach Bestätigung gedruckt (`scripts/geocode.py`).
+- **Website (0.5.0):** Seitenleiste „Hafen-Steckbrief“ neben dem Lesetext und die GPX-Dateien als Download neben PDF und EPUB (`site/steckbrief.py`, `site/downloads.py`); die Stellen erklärt `plugin.yml` unter `site` (Art `site`, [#829](https://github.com/ploeffler/GhostWriter/issues/829)), die Schnittstelle steht in [Einklinkstellen auf der Website](https://github.com/ploeffler/GhostWriter/blob/main/docs/PLUGINS.md).
 - **Prüfungen:** Ort und bestätigte Koordinate je Einheit; bestätigte Position auch bei Ortsverweisen im Text; Quelle und Lizenz je Plan, je Karte und je erzeugter Karte; kein KI-Bild als Plan oder Karte (nur als `skizze`); Hinweis „nicht zur Navigation“ im Impressum und auf jedem Plan, wahlweise als einmalige Erklärung `plugins.guide.bildhinweis: true`; keine unbestätigten Orte auf Karten. Fehlende oder unvollständige Angaben sind in der laufenden Prüfung Hinweise und vor einer Auflage Fehler.
 
 ## Profil
@@ -74,11 +75,12 @@ Für ein vorhandenes Revier-Buch sind die in `schemas/profil-revier.yml` als erf
 
 Vor Veröffentlichung am Testbuch prüfen (noch keine bestätigte Live-Abnahme):
 
-1. Nach Freigabe und Tag `guide-v0.4.0` Plugin über den normalen Updateweg einschalten; im Chat und in der Web-App Beschreibung und Einheit öffnen.
+1. Nach Freigabe und Tag `guide-v0.5.0` Plugin über den normalen Updateweg einschalten; im Chat und in der Web-App Beschreibung und Einheit öffnen.
 2. Kapitel 2.2 mit Gerüst und Steckbrief anlegen, belegte Daten übernehmen; Ortsposition nur vom Autor bestätigen lassen.
 3. Pflichtangabe entfernen, Position unbestätigt setzen, Lizenz entfernen und KI-Bild als `karte` eintragen: in der laufenden Prüfung Hinweise, vor einer Auflage Fehler; KI-Bild als `skizze` bleibt zulässig; danach gültigen Stand wiederherstellen.
 4. GPX je Kapitel exportieren, Reihenfolge und Koordinaten in einer Karten-App ansehen. Export schreibt nur `exports/guide/`, nicht das Manuskript.
 5. Karte erst nach eigener Netzfreigabe erstellen; Quellenzeile und „Nicht zur Navigation“ auf Karte und Probedruck prüfen. Peter bestätigt Chat-/Web-Ansicht.
+6. Mit `public.site: true` die Website bauen: Der Steckbrief steht neben dem Abschnitt mit dem Ortsverweis, die GPX-Datei unter „Herunterladen“. Ohne vorherigen Export fehlt der Download, ohne bestätigte Position nennt der Steckbrief keine Zahl.
 
 Automatische Tests prüfen Daten und Ausgaben offline. Karten-App, öffentlicher Plugin-Tag, echtes Buchupdate, Chat-/Web-Ansicht und Probedruck bleiben gesonderte Abnahmeschritte. Andere Profile, Gebietshefte und Ortskärtchen gehören nicht zu diesem MVP.
 
