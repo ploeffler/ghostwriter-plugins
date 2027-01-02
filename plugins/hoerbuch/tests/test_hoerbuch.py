@@ -1313,5 +1313,47 @@ class DienstWechselTest(unittest.TestCase):
         self.assertEqual(hb.main(['freigabe', '--chapter', str(self.chapter), '--buch', str(self.root)]), 0)
 
 
+class ErzaehlerstimmeTest(unittest.TestCase):
+    """Die Erzählerstimme aus dem Buch gilt auch ohne `--voice`; ohne Eintrag bleibt die Vorgabe."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.chapter = make_chapter(self.root, sections=2)
+        self.out = self.root / 'exports' / 'hoerbuch' / self.chapter.name
+        patcher = mock.patch.object(hb, 'make_mp3', return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_stimme_aus_dem_buch_wird_gesprochen(self):
+        cast_file(self.root, dialoge=False, erzaehler=('Mina', 'el-erzaehler-01'))
+        with Engine() as engine:
+            self.assertEqual(hb.main(run_args(self.chapter, self.out, engine.url, buch=str(self.root),
+                                              voice='')), 0)
+        self.assertEqual({request['voice_path'] for request in engine.requests}, {'samples/Mina.mp3'})
+        meta = hb.yaml.safe_load((self.out / 'hoerbuch.yml').read_text(encoding='utf-8'))
+        self.assertEqual(meta['voice'], 'Mina')
+        self.assertEqual(meta['sprecher']['stimme'], 'Mina')
+
+    def test_ohne_eintrag_bleiben_abschnitte_aus_020_gueltig(self):
+        with Engine() as engine:
+            self.assertEqual(hb.main(run_args(self.chapter, self.out, engine.url, buch=str(self.root),
+                                              voice='')), 0)
+        self.assertEqual({request['voice_path'] for request in engine.requests}, {'samples/Juri.mp3'})
+        meta_path = self.out / 'hoerbuch.yml'
+        meta = hb.yaml.safe_load(meta_path.read_text(encoding='utf-8'))
+        self.assertEqual(meta['voice'], hb.DEFAULT_VOICE)
+        for key in ('dienst', 'dienst_modell', 'sprecher'):      # Stand aus 0.2.0
+            meta.pop(key, None)
+        meta_path.write_text(hb.yaml.safe_dump(meta, allow_unicode=True, sort_keys=False), encoding='utf-8')
+        self.assertEqual(hb.main(['freigabe', '--chapter', str(self.chapter), '--buch', str(self.root),
+                                  '--setzen', '--von', 'Peter']), 0)
+        self.assertEqual(hb.main(['freigabe', '--chapter', str(self.chapter), '--buch', str(self.root)]), 0)
+        with Engine() as engine:
+            self.assertEqual(hb.main(run_args(self.chapter, self.out, engine.url, buch=str(self.root),
+                                              voice='')), 0)
+            self.assertEqual(len(engine.requests), 0, 'nichts neu vertonen')
+
+
 if __name__ == '__main__':
     unittest.main()

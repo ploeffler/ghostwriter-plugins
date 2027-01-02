@@ -90,7 +90,7 @@ Der Ablauf prüft die Engine (`/readyz`), baut den Lesetext, nimmt vorhandene Ab
 - **Kapiteldateien:** `kapitel.wav` und `kapitel.mp3` entstehen nur, wenn alle Abschnitte des Kapitels vorliegen. Ein Teil-Lauf erzeugt sie nicht und überschreibt sie nicht.
 - **Einzelne Stellen neu erzeugen:** `--neu <nummer>` (mehrfach möglich) vertont die genannten Abschnitte neu, auch wenn eine passende Datei liegt; alle anderen werden weiterhin wiederverwendet. Mit `--section <datei> --neu <nummer>` entsteht genau eine Stelle.
 - **Wiederaufnahme nur bei gleicher Sprechweise:** Wiederverwendet wird ein Abschnitt nur, wenn Text, Dienst, Stimme und Dienstmodell übereinstimmen. Ein Wechsel des Dienstes oder der Stimme vertont das Kapitel neu; Abschnitte aus 0.2.0 (lokale Engine, Stimme `Juri`) bleiben mit denselben Einstellungen gültig.
-- **Dienst und Dialoge:** `--dienst lokal|elevenlabs` wählt den Dienst (Vorgabe lokal), `--dialog true|false` überstimmt die Einstellung aus `stimmen.yml`. Bei einem Dienst ist `--voice` eine Stimmen-ID, lokal ein Name, den die Engine als `samples/<Name>.mp3` kennt.
+- **Dienst und Dialoge:** `--dienst lokal|elevenlabs` wählt den Dienst (Vorgabe lokal), `--dialog true|false` überstimmt die Einstellung aus `stimmen.yml`. Bei einem Dienst ist `--voice` eine Stimmen-ID, lokal ein Name, den die Engine als `samples/<Name>.mp3` kennt. Ohne `--voice` gilt die Erzählerstimme aus `stimmen.yml` (`erzaehler`), ohne Eintrag die Vorgabe `Juri`.
 
 ### 7. Ergebnis prüfen und übernehmen
 

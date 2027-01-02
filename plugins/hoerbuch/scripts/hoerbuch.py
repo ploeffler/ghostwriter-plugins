@@ -437,13 +437,18 @@ def dialog_an(dialog, cast):
 
 
 def sprechplan(base, dienst='lokal', voice='', dialog=None):
-    """Wie gesprochen wird: Dienst, Erzählerstimme und Dialogeinstellung; die Zuordnung kommt aus dem Buch."""
+    """Wie gesprochen wird: Dienst, Erzählerstimme und Dialogeinstellung; die Zuordnung kommt aus dem Buch.
+
+    Die Erzählerstimme wird hier aufgelöst – Aufruf, dann Buch, dann die lokale Vorgabe –, damit
+    Plan, Prüfsumme und gesprochene Stimme immer dieselbe nennen.
+    """
     if dienst not in sprecher.DIENSTE:
         raise UsageError(f'Unbekannter Dienst „{dienst}“; möglich: {", ".join(sprecher.DIENSTE)}')
     cast = sprecher.load_cast(base)
-    return {'cast': cast, 'dienst': dienst,
-            'voice': voice or cast['erzaehler'].get(dienst, ''),
-            'dialog': dialog_an(dialog, cast)}
+    stimme = voice or cast['erzaehler'].get(dienst, '')
+    if not stimme and dienst == 'lokal':
+        stimme = DEFAULT_VOICE
+    return {'cast': cast, 'dienst': dienst, 'voice': stimme, 'dialog': dialog_an(dialog, cast)}
 
 
 def plan_kurz(plan):
@@ -505,10 +510,10 @@ def sprech_abschnitt(plan, entry, voice, engine, timeout):
     return params, frames
 
 
-def voice_for(args_voice, plan):
-    """Erzählerstimme bestimmen: lokal der Name einer Stimme der Engine, bei einem Dienst eine Stimmen-ID."""
+def voice_for(plan):
+    """Erzählerstimme prüfen und zurückgeben: lokal ein Name der Engine, bei einem Dienst eine Stimmen-ID."""
     if plan['dienst'] == 'lokal':
-        name = args_voice or DEFAULT_VOICE
+        name = plan['voice']
         if name not in VOICES:
             print(f'::warning::Stimme „{name}“ steht nicht in der geprüften Liste '
                   f'({", ".join(sorted(VOICES))}); die Engine muss sie als samples/{name}.mp3 kennen', flush=True)
@@ -764,7 +769,7 @@ def run(args):
     out.mkdir(parents=True, exist_ok=True)
     plan = sprechplan(args.buch, args.dienst, args.voice or '', args.dialog)
     plan['modell'] = args.dienst_modell
-    voice = voice_for(args.voice, plan)
+    voice = voice_for(plan)
     if plan['dienst'] == 'lokal' and not engine_ready(args.engine):
         raise HoerbuchError(f'Die Engine antwortet nicht unter {args.engine}/readyz; Server starten oder Adresse prüfen')
     if plan['dienst'] != 'lokal':
@@ -1127,7 +1132,7 @@ def cmd_kosten(args):
     out = Path(args.output) if args.output else Path(args.buch) / APPROVAL_ROOT / Path(args.chapter).name
     plan = sprechplan(args.buch, args.dienst, args.voice or '', args.dialog)
     plan['modell'] = args.dienst_modell
-    voice_for(args.voice, plan)
+    voice_for(plan)
     if plan['dienst'] != 'lokal':
         sprecher.key_from_env(os.environ, plan['dienst'])
     data = prepare(args.chapter, out, args.section, load_pronunciation(args.buch), args.buch, plan,
